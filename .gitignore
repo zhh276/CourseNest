@@ -1,0 +1,46 @@
+# Build output
+target/
+*.class
+*.log
+logs/
+uploads/
+
+# IDE and local tooling
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+.factorypath
+.codex/
+.agents/
+
+# Credentials and local configuration
+.env
+.env.*
+!.env.example
+.aws/
+*.pem
+*.key
+*.p12
+*.jks
+application-local.yml
+application-local.yaml
+**/application-local.yml
+**/application-local.yaml
+local.properties
+
+# Runtime and OS files
+*.pid
+*.hprof
+.DS_Store
+Thumbs.db
+
+# Personal and internal documents
+doc/*.docx
+doc/工作记录.*
+doc/A工作进度.md
+原型设计/

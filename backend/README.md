@@ -1,0 +1,90 @@
+# CourseNest 后端
+
+## 当前骨架
+
+- Java 21、Spring Boot 3.5、Maven
+- Spring Security 会话鉴权与 BCrypt
+- MyBatis-Plus、MySQL 8
+- Springdoc OpenAPI
+- 统一 JSON 响应和全局异常处理
+- 健康检查：`GET /api/health`
+- 注册、登录、退出、当前用户和角色鉴权
+- 课程仓库创建、列表、搜索、详情与私密仓库隔离
+
+## 本地启动
+
+1. 安装 JDK 21、Maven 3.9 和 MySQL 8。
+2. 执行仓库根目录的 `数据库设计/schema.sql`。
+3. 按需设置环境变量：
+
+```powershell
+$env:DB_USERNAME = "root"
+$env:DB_PASSWORD = "你的密码"
+```
+
+4. 在 `backend` 目录启动（项目已附带 Maven Wrapper）：
+
+```powershell
+.\mvnw.cmd spring-boot:run
+```
+
+5. 验证：
+
+- 健康检查：http://localhost:8080/api/health
+- 接口文档：http://localhost:8080/swagger-ui.html
+
+如果数据库密码不是 `root`，必须设置 `DB_PASSWORD`，不要把真实密码提交到仓库。
+
+运行测试：
+
+```powershell
+.\mvnw.cmd test
+```
+
+## 代码结构
+
+```text
+com.coursenest
+├── auth          # 注册、登录、会话和角色
+├── common        # 统一响应、异常、安全处理器
+├── config        # Spring Security 等配置
+├── health        # 启动验证接口
+├── repository    # 课程仓库、所有者与可见性
+└── user          # 用户实体和 Mapper
+```
+
+后续按业务模块增加 `content`、`file`、`ai`、`audit`。每个模块内部采用 Controller → Service → Mapper 分层，鉴权放在统一服务中，不能分散在 Controller。
+
+## 认证接口
+
+```text
+GET  /api/auth/csrf       获取 CSRF Token
+POST /api/auth/register   注册学生账号
+POST /api/auth/login      登录并建立 Session
+GET  /api/auth/me         获取当前用户
+POST /api/auth/logout     退出并销毁 Session
+```
+
+注册账号固定获得 `STUDENT` 角色。`ADMIN` 账号只能由数据库预置。
+
+浏览器先调用 `/api/auth/csrf`，然后在后续 POST 请求中携带：
+
+```http
+X-CSRF-TOKEN: 返回的 token
+```
+
+## 下一步
+
+实现仓库可见性切换和课程编号修改。仓库相关接口继续使用内部仓库 ID 鉴权；按技术架构书，无权访问和仓库不存在统一返回 404。
+
+## 课程仓库接口
+
+```text
+POST /api/repositories             创建仓库，仅学生可用
+GET  /api/repositories             查询公开仓库及本人私密仓库
+GET  /api/repositories/{id}        查询有权访问的仓库详情
+```
+
+搜索参数：`GET /api/repositories?keyword=课程编号或名称`。
+
+访问他人私密仓库和访问不存在的仓库统一返回 404。
