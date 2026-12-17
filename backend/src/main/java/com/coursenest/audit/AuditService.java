@@ -61,6 +61,39 @@ public class AuditService {
         auditLogMapper.insert(auditLog);
     }
 
+    /**
+     * 记录内容贡献相关操作（成员B 使用）。
+     *
+     * <p>与仓库操作共用 audit_logs 表，但目标类型、目标 ID 由调用方传入，
+     * 便于审计查询时按目标类型过滤。强制加入调用方事务，业务失败时审计一并回滚。</p>
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordContentAction(
+            Long repositoryId,
+            String repositoryName,
+            String courseCode,
+            Long actorId,
+            AuditAction action,
+            AuditTargetType targetType,
+            Long targetId,
+            String targetName,
+            Map<String, Object> beforeData,
+            Map<String, Object> afterData
+    ) {
+        AuditLog auditLog = new AuditLog();
+        auditLog.setRepositoryId(repositoryId);
+        auditLog.setActorId(actorId);
+        auditLog.setAction(action.name());
+        auditLog.setTargetType(targetType.name());
+        auditLog.setTargetId(targetId);
+        auditLog.setTargetName(targetName);
+        auditLog.setTargetCourseCode(courseCode);
+        auditLog.setBeforeData(toJson(beforeData));
+        auditLog.setAfterData(toJson(afterData));
+        auditLog.setResult(RESULT_SUCCESS);
+        auditLogMapper.insert(auditLog);
+    }
+
     private String toJson(Map<String, Object> data) {
         if (data == null) {
             return null;
