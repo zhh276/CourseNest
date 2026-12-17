@@ -51,6 +51,20 @@ public class CourseRepositoryAccessService {
     }
 
     /**
+     * 以行锁方式校验当前用户是否可以读取指定仓库。
+     *
+     * <p>内容投稿等需要根据仓库可见性决定写权限的操作应使用该方法，使权限判断和后续写入
+     * 处于同一事务，避免公开仓库转为私密的并发竞争。</p>
+     */
+    public CourseRepository requireReadableForUpdate(Long repositoryId, Long currentUserId) {
+        CourseRepository repository = findActiveRepository(repositoryId, true);
+        if (!canRead(repository, currentUserId)) {
+            throw repositoryNotFound();
+        }
+        return repository;
+    }
+
+    /**
      * 判断仓库对指定用户是否可读。
      *
      * <p>该方法只做纯规则判断，不访问数据库；已删除仓库始终不可读。</p>
@@ -111,6 +125,19 @@ public class CourseRepositoryAccessService {
             AuthenticatedUser currentUser
     ) {
         return requireCourseCodeManager(repositoryId, currentUser, true);
+    }
+
+    /**
+     * 校验当前用户是否可以修改仓库名称。
+     *
+     * <p>仓库所有者可以修改本人仓库；平台管理员只能修改公开仓库。简介和可见性仍属于
+     * 所有者专属字段，由业务服务在锁定仓库后继续判断。</p>
+     */
+    public CourseRepository requireNameManagerForUpdate(
+            Long repositoryId,
+            AuthenticatedUser currentUser
+    ) {
+        return requireOwnerOrPublicAdmin(repositoryId, currentUser, true);
     }
 
     /**

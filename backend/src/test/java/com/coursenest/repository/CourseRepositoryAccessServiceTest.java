@@ -211,6 +211,8 @@ class CourseRepositoryAccessServiceTest {
                 .isEqualTo(publicId);
         assertThat(accessService.requireCourseCodeManagerForUpdate(publicId, admin.user()).getId())
                 .isEqualTo(publicId);
+        assertThat(accessService.requireNameManagerForUpdate(publicId, admin.user()).getId())
+                .isEqualTo(publicId);
         assertThat(accessService.requireRepositoryDeleteForUpdate(publicId, admin.user()).getId())
                 .isEqualTo(publicId);
 
@@ -223,6 +225,16 @@ class CourseRepositoryAccessServiceTest {
                 () -> accessService.requireCourseCodeManagerForUpdate(publicId, student.user()),
                 HttpStatus.FORBIDDEN,
                 "FORBIDDEN"
+        );
+        assertApiError(
+                () -> accessService.requireNameManagerForUpdate(publicId, student.user()),
+                HttpStatus.FORBIDDEN,
+                "FORBIDDEN"
+        );
+        assertApiError(
+                () -> accessService.requireNameManagerForUpdate(privateId, admin.user()),
+                HttpStatus.NOT_FOUND,
+                "REPOSITORY_NOT_FOUND"
         );
     }
 

@@ -192,8 +192,8 @@ class CourseRepositoryUpdateControllerTest {
     }
 
     @Test
-    @DisplayName("非所有者不能修改公开仓库")
-    void nonOwnerCannotUpdatePublicRepository() throws Exception {
+    @DisplayName("普通用户不能修改公开仓库")
+    void ordinaryUserCannotUpdatePublicRepository() throws Exception {
         MockHttpSession owner = registerAndLogin("owner01");
         long repositoryId = createRepository(
                 owner,
@@ -203,8 +203,6 @@ class CourseRepositoryUpdateControllerTest {
                 "PUBLIC"
         );
         MockHttpSession student = registerAndLogin("student01");
-        insertAdmin("admin01");
-        MockHttpSession admin = login("admin01");
 
         mockMvc.perform(put("/api/repositories/{id}", repositoryId)
                         .session(student)
@@ -213,14 +211,56 @@ class CourseRepositoryUpdateControllerTest {
                         .content(updateJson("越权修改", "", "PUBLIC")))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @DisplayName("管理员可以修改公开仓库名称但不能修改简介或可见性")
+    void adminCanRenamePublicRepositoryOnly() throws Exception {
+        MockHttpSession owner = registerAndLogin("owner01");
+        long repositoryId = createRepository(
+                owner,
+                "公开仓库",
+                "CS105A",
+                "原简介",
+                "PUBLIC"
+        );
+        insertAdmin("admin01");
+        MockHttpSession admin = login("admin01");
 
         mockMvc.perform(put("/api/repositories/{id}", repositoryId)
                         .session(admin)
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(updateJson("管理员修改", "", "PUBLIC")))
+                        .content(updateJson("管理员修改名称", "原简介", "PUBLIC")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("管理员修改名称"))
+                .andExpect(jsonPath("$.data.description").value("原简介"))
+                .andExpect(jsonPath("$.data.visibility").value("PUBLIC"))
+                .andExpect(jsonPath("$.data.ownerUsername").value("owner01"));
+
+        mockMvc.perform(put("/api/repositories/{id}", repositoryId)
+                        .session(admin)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(updateJson("再次修改", "修改简介", "PUBLIC")))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        mockMvc.perform(put("/api/repositories/{id}", repositoryId)
+                        .session(admin)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(updateJson("再次修改", "原简介", "PRIVATE")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        Map<String, Object> stored = jdbcTemplate.queryForMap(
+                "SELECT name, description, visibility FROM course_repositories WHERE id = ?",
+                repositoryId
+        );
+        assertThat(stored.get("name")).isEqualTo("管理员修改名称");
+        assertThat(stored.get("description")).isEqualTo("原简介");
+        assertThat(stored.get("visibility")).isEqualTo("PUBLIC");
     }
 
     @Test

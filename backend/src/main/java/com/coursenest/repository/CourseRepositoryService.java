@@ -140,8 +140,8 @@ public class CourseRepositoryService {
     /**
      * 更新仓库名称、简介和可见性。
      *
-     * <p>锁定仓库后再执行所有者权限判断，确保权限判断和字段修改处于同一事务。
-     * 课程编号不在此接口中修改。</p>
+     * <p>锁定仓库后判断权限：所有者可以修改全部字段；平台管理员只能修改公开仓库名称，
+     * 不能借该接口修改简介或可见性。课程编号不在此接口中修改。</p>
      */
     @Transactional
     public RepositoryResponse update(
@@ -149,12 +149,22 @@ public class CourseRepositoryService {
             UpdateRepositoryRequest request,
             AuthenticatedUser currentUser
     ) {
-        CourseRepository repository = accessService.requireOwnerForUpdate(
+        CourseRepository repository = accessService.requireNameManagerForUpdate(
                 repositoryId,
                 currentUser
         );
         String name = request.name().trim();
         String description = normalizeDescription(request.description());
+        boolean isOwner = Objects.equals(repository.getOwnerId(), currentUser.getId());
+        boolean changesOwnerOnlyField = !Objects.equals(description, repository.getDescription())
+                || !Objects.equals(request.visibility(), repository.getVisibility());
+        if (!isOwner && changesOwnerOnlyField) {
+            throw new ApiException(
+                    HttpStatus.FORBIDDEN,
+                    "FORBIDDEN",
+                    "管理员只能修改公开仓库名称"
+            );
+        }
 
         // 使用显式 set，确保简介可以从非空值清空为数据库 NULL。
         repositoryMapper.update(
@@ -198,7 +208,9 @@ public class CourseRepositoryService {
                     auditData("visibility", updated.getVisibility())
             );
         }
-        return toResponse(updated, currentUser.getUsername());
+        User owner = userMapper.selectById(updated.getOwnerId());
+        String ownerUsername = owner == null ? null : owner.getUsername();
+        return toResponse(updated, ownerUsername);
     }
 
     /**

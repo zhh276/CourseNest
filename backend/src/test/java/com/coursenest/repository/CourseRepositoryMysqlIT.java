@@ -1,9 +1,16 @@
 package com.coursenest.repository;
 
+import com.coursenest.ai.AiAuthorizationService;
+import com.coursenest.ai.AiConversationService;
+import com.coursenest.ai.dto.AiConversationDetailResponse;
+import com.coursenest.ai.dto.AiConversationResponse;
+import com.coursenest.ai.dto.AiMessageResponse;
+import com.coursenest.ai.dto.CreateAiConversationRequest;
 import com.coursenest.auth.security.AuthenticatedUser;
 import com.coursenest.common.exception.ApiException;
 import com.coursenest.repository.dto.RepositoryResponse;
 import com.coursenest.repository.dto.UpdateCourseCodeRequest;
+import com.coursenest.repository.dto.UpdateRepositoryRequest;
 import com.coursenest.user.entity.User;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -68,6 +75,12 @@ class CourseRepositoryMysqlIT {
     private CourseRepositoryAccessService accessService;
 
     @Autowired
+    private AiAuthorizationService aiAuthorizationService;
+
+    @Autowired
+    private AiConversationService aiConversationService;
+
+    @Autowired
     private PlatformTransactionManager transactionManager;
 
     @BeforeEach
@@ -92,6 +105,100 @@ class CourseRepositoryMysqlIT {
         );
         jdbcTemplate.update(
                 """
+                DELETE FROM ai_citations
+                WHERE message_id IN (
+                    SELECT message.id
+                    FROM ai_messages message
+                    JOIN ai_conversations conversation
+                      ON conversation.id = message.conversation_id
+                    WHERE conversation.repository_id IN (
+                        SELECT repository.id
+                        FROM course_repositories repository
+                        JOIN users owner ON owner.id = repository.owner_id
+                        WHERE owner.username LIKE ?
+                    )
+                    OR conversation.user_id IN (
+                        SELECT id FROM users WHERE username LIKE ?
+                    )
+                )
+                """,
+                usernamePattern,
+                usernamePattern
+        );
+        jdbcTemplate.update(
+                """
+                DELETE FROM ai_messages
+                WHERE conversation_id IN (
+                    SELECT conversation.id
+                    FROM ai_conversations conversation
+                    WHERE conversation.repository_id IN (
+                        SELECT repository.id
+                        FROM course_repositories repository
+                        JOIN users owner ON owner.id = repository.owner_id
+                        WHERE owner.username LIKE ?
+                    )
+                    OR conversation.user_id IN (
+                        SELECT id FROM users WHERE username LIKE ?
+                    )
+                )
+                """,
+                usernamePattern,
+                usernamePattern
+        );
+        jdbcTemplate.update(
+                """
+                DELETE FROM ai_conversations
+                WHERE repository_id IN (
+                    SELECT repository.id
+                    FROM course_repositories repository
+                    JOIN users owner ON owner.id = repository.owner_id
+                    WHERE owner.username LIKE ?
+                )
+                OR user_id IN (
+                    SELECT id FROM users WHERE username LIKE ?
+                )
+                """,
+                usernamePattern,
+                usernamePattern
+        );
+        jdbcTemplate.update(
+                """
+                DELETE FROM document_chunks
+                WHERE content_id IN (
+                    SELECT content.id
+                    FROM repository_contents content
+                    WHERE content.repository_id IN (
+                        SELECT repository.id
+                        FROM course_repositories repository
+                        JOIN users owner ON owner.id = repository.owner_id
+                        WHERE owner.username LIKE ?
+                    )
+                    OR content.author_id IN (
+                        SELECT id FROM users WHERE username LIKE ?
+                    )
+                )
+                """,
+                usernamePattern,
+                usernamePattern
+        );
+        jdbcTemplate.update(
+                """
+                DELETE FROM repository_contents
+                WHERE repository_id IN (
+                    SELECT repository.id
+                    FROM course_repositories repository
+                    JOIN users owner ON owner.id = repository.owner_id
+                    WHERE owner.username LIKE ?
+                )
+                OR author_id IN (
+                    SELECT id FROM users WHERE username LIKE ?
+                )
+                """,
+                usernamePattern,
+                usernamePattern
+        );
+        jdbcTemplate.update(
+                """
                 DELETE FROM course_repositories
                 WHERE owner_id IN (
                     SELECT id FROM users WHERE username LIKE ?
@@ -100,6 +207,169 @@ class CourseRepositoryMysqlIT {
                 usernamePattern
         );
         jdbcTemplate.update("DELETE FROM users WHERE username LIKE ?", usernamePattern);
+    }
+
+    @Test
+    @DisplayName("真实MySQL完成AI会话引用隔离和可见性收回")
+    void aiAuthorizationFlowUsesRealMysql() {
+        TestUser owner = insertUser(TEST_PREFIX + "aiowner", "STUDENT");
+        TestUser student = insertUser(TEST_PREFIX + "aistud", "STUDENT");
+        long repositoryId = insertRepository(owner.id(), "ZZIT601", "PUBLIC");
+        long otherRepositoryId = insertRepository(owner.id(), "ZZIT602", "PUBLIC");
+        long chunkId = insertFileWithChunk(
+                repositoryId,
+                owner.id(),
+                "真实讲义.pdf",
+                "真实MySQL授权片段"
+        );
+        long foreignChunkId = insertFileWithChunk(
+                otherRepositoryId,
+                owner.id(),
+                "其他讲义.pdf",
+                "跨仓库片段"
+        );
+
+        AiConversationResponse conversation = aiConversationService.createConversation(
+                repositoryId,
+                new CreateAiConversationRequest("真实MySQL会话"),
+                student.user()
+        );
+        AiMessageResponse question = aiConversationService.appendUserMessage(
+                conversation.id(),
+                "请解释知识点",
+                student.user()
+        );
+        AiMessageResponse answer = aiConversationService.appendAssistantMessage(
+                conversation.id(),
+                "参考原文回答",
+                List.of(chunkId),
+                student.user()
+        );
+        assertThat(question.role()).isEqualTo("USER");
+        assertThat(answer.citations()).extracting(citation -> citation.chunkId())
+                .containsExactly(chunkId);
+
+        assertThat(aiAuthorizationService.loadAuthorizedChunks(
+                repositoryId,
+                student.user()
+        )).extracting(chunk -> chunk.getId())
+                .contains(chunkId)
+                .doesNotContain(foreignChunkId);
+        assertThatThrownBy(() -> aiConversationService.appendAssistantMessage(
+                conversation.id(),
+                "越权引用回答",
+                List.of(foreignChunkId),
+                student.user()
+        )).isInstanceOfSatisfying(ApiException.class, exception -> {
+            assertThat(exception.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
+            assertThat(exception.getCode()).isEqualTo("CHUNK_NOT_FOUND");
+        });
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM ai_messages WHERE conversation_id = ?",
+                Long.class,
+                conversation.id()
+        )).isEqualTo(2L);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM ai_citations",
+                Long.class
+        )).isEqualTo(1L);
+
+        AiConversationDetailResponse detail = aiConversationService.getConversationDetail(
+                conversation.id(),
+                student.user()
+        );
+        assertThat(detail.messages()).hasSize(2);
+        assertThat(detail.messages().get(1).citations()).hasSize(1);
+
+        repositoryService.update(
+                repositoryId,
+                new UpdateRepositoryRequest("真实课程", "", "PRIVATE"),
+                owner.user()
+        );
+        assertThatThrownBy(() -> aiAuthorizationService.authorizeRepositoryCall(
+                repositoryId,
+                student.user()
+        )).isInstanceOfSatisfying(ApiException.class, exception -> {
+            assertThat(exception.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
+            assertThat(exception.getCode()).isEqualTo("REPOSITORY_NOT_FOUND");
+        });
+        assertThatThrownBy(() -> aiConversationService.getConversationDetail(
+                conversation.id(),
+                student.user()
+        )).isInstanceOfSatisfying(ApiException.class, exception -> {
+            assertThat(exception.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
+            assertThat(exception.getCode()).isEqualTo("CONVERSATION_NOT_FOUND");
+        });
+    }
+
+    @Test
+    @DisplayName("真实MySQL完成内容投稿修改删除和审计")
+    void fullContentFlowUsesRealMysqlAndAudit() throws Exception {
+        MockHttpSession owner = registerAndLogin(TEST_PREFIX + "cowner");
+        long ownerId = userId(TEST_PREFIX + "cowner");
+        long repositoryId = createRepository(owner, "内容联调仓库", "ZZIT501", "PUBLIC");
+        MockHttpSession author = registerAndLogin(TEST_PREFIX + "cauthor");
+        long authorId = userId(TEST_PREFIX + "cauthor");
+
+        MvcResult createResult = mockMvc.perform(
+                        post("/api/repositories/{id}/contents", repositoryId)
+                                .session(author)
+                                .with(csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                          "contentType": "NOTE",
+                                          "title": "真实MySQL笔记",
+                                          "bodyText": "原始正文"
+                                        }
+                                        """))
+                .andExpect(status().isOk())
+                .andReturn();
+        long contentId = objectMapper.readTree(
+                createResult.getResponse().getContentAsString()
+        ).path("data").path("id").asLong();
+
+        mockMvc.perform(put("/api/contents/{id}", contentId)
+                        .session(author)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "真实MySQL笔记更新",
+                                  "bodyText": "更新正文"
+                                }
+                                """))
+                .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/contents/{id}", contentId)
+                        .session(owner)
+                        .with(csrf()))
+                .andExpect(status().isOk());
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT deleted_by FROM repository_contents WHERE id = ?",
+                Long.class,
+                contentId
+        )).isEqualTo(ownerId);
+        assertThat(jdbcTemplate.queryForList(
+                """
+                SELECT action
+                FROM audit_logs
+                WHERE target_type = 'CONTENT' AND target_id = ?
+                ORDER BY id
+                """,
+                String.class,
+                contentId
+        )).containsExactly("CREATE_CONTENT", "UPDATE_CONTENT", "DELETE_CONTENT");
+        assertThat(jdbcTemplate.queryForList(
+                """
+                SELECT actor_id
+                FROM audit_logs
+                WHERE target_type = 'CONTENT' AND target_id = ?
+                ORDER BY id
+                """,
+                Long.class,
+                contentId
+        )).containsExactly(authorId, authorId, ownerId);
     }
 
     @Test
@@ -437,6 +707,48 @@ class CourseRepositoryMysqlIT {
                 "SELECT id FROM course_repositories WHERE active_course_code_key = ?",
                 Long.class,
                 courseCode.toUpperCase()
+        );
+    }
+
+    private long insertFileWithChunk(
+            long repositoryId,
+            long authorId,
+            String title,
+            String textContent
+    ) {
+        jdbcTemplate.update(
+                """
+                INSERT INTO repository_contents(
+                    repository_id, author_id, content_type, title, body_text, parse_status
+                )
+                VALUES (?, ?, 'FILE', ?, NULL, 'SUCCESS')
+                """,
+                repositoryId,
+                authorId,
+                title
+        );
+        long contentId = jdbcTemplate.queryForObject(
+                """
+                SELECT id
+                FROM repository_contents
+                WHERE repository_id = ? AND title = ?
+                """,
+                Long.class,
+                repositoryId,
+                title
+        );
+        jdbcTemplate.update(
+                """
+                INSERT INTO document_chunks(content_id, location_label, text_content)
+                VALUES (?, '第 1 页', ?)
+                """,
+                contentId,
+                textContent
+        );
+        return jdbcTemplate.queryForObject(
+                "SELECT id FROM document_chunks WHERE content_id = ?",
+                Long.class,
+                contentId
         );
     }
 
