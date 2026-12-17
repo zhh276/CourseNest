@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>仓库详情 · AI 辅助校园学习工具</title>
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<div id="topbar"></div>
+
+<main class="container">
+  <div class="breadcrumb"><a href="index.html">仓库首页</a> / 仓库详情</div>
+  <div id="detail"></div>
+</main>
+
+<script src="assets/js/mock-data.js"></script>
+<script src="assets/js/api.js"></script>
+<script src="assets/js/common.js"></script>
+<script>
+(function () {
+  document.getElementById('topbar').innerHTML = UI.renderTopbar('');
+
+  var id = new URLSearchParams(window.location.search).get('id') || 'r1';
+
+  Promise.all([API.getCurrentUser(), API.getRepo(id), API.getContents(id)])
+    .then(function (res) {
+      var me = res[0], repo = res[1], contents = res[2];
+      window._repo = repo;
+      render(repo, contents, me);
+    })
+    .catch(function (err) {
+      // 越权与不存在统一按 404 处理：返回报文一致，不确认仓库是否存在
+      UI.goError(err && err.type ? err.type : 'not-found');
+    });
+
+  function render(repo, contents, me) {
+    var isOwner = repo.owner_id === me.id;
+    var typeName = { FILE: '资料', NOTE: '笔记', QUESTION: '问题' };
+    var rows = contents.length ? contents.map(function (c) {
+      return '<div class="list-item">' +
+        '<span class="file-icon">' + (c.content_type === 'FILE' ? 'FILE' : c.content_type === 'NOTE' ? 'NOTE' : 'Q') + '</span>' +
+        '<div class="item-main"><div class="item-title">' + UI.esc(c.title) + '</div>' +
+        '<div class="item-sub">' + typeName[c.content_type] + ' · ' + UI.esc(c.authorName) + ' · ' + c.created_at +
+        (c.pageCount ? ' · ' + c.pageCount + ' 页' : '') + '</div></div>' +
+        (c.content_type === 'FILE' ? UI.statusBadge(c.parse_status) : '<span class="badge badge-public">已收录</span>') +
+        '</div>';
+    }).join('') : '<div class="empty"><div class="empty-icon">◇</div><div>暂无内容，欢迎上传资料或创建笔记</div></div>';
+
+    document.getElementById('detail').innerHTML =
+      '<div class="page-head"><div>' +
+      '<h1 class="page-title">' + UI.esc(repo.name) + ' ' + UI.visibilityBadge(repo.visibility) + '</h1>' +
+      '<p class="page-sub">课程编号：' + UI.esc(repo.course_code) + ' · 所有者：' + UI.esc(repo.ownerName) + '</p>' +
+      '</div><div style="display:flex;gap:10px">' +
+      '<a class="btn btn-ghost" href="ai-chat.html?repo=' + repo.id + '">进入 AI 问答</a>' +
+      '<a class="btn btn-primary" href="upload.html?repo=' + repo.id + '">上传资料</a>' +
+      '</div></div>' +
+
+      '<div class="card"><h3 class="section-title" style="margin-top:0">仓库信息' +
+      (isOwner ? '<button class="btn btn-sm btn-ghost" id="btn-switch">切换可见性</button>' : '') +
+      '</h3><dl class="info-list">' +
+      '<dt>仓库名称</dt><dd>' + UI.esc(repo.name) + '</dd>' +
+      '<dt>课程编号</dt><dd><span class="repo-code">' + UI.esc(repo.course_code) + '</span></dd>' +
+      '<dt>可见性</dt><dd>' + UI.visibilityBadge(repo.visibility) + '　<span style="color:var(--muted);font-size:12px">' +
+      (repo.visibility === 'PUBLIC' ? '所有登录用户可查看与贡献' : '仅所有者可访问，管理员不可见') + '</span></dd>' +
+      '<dt>最近更新</dt><dd>' + repo.updated_at + '</dd>' +
+      '<dt>内容数量</dt><dd>' + contents.length + ' 项</dd>' +
+      '</dl></div>' +
+
+      '<div class="card" style="margin-top:18px"><h3 class="section-title" style="margin-top:0">仓库内容</h3>' + rows + '</div>';
+
+    var btn = document.getElementById('btn-switch');
+    if (btn) {
+      btn.addEventListener('click', function () {
+        var toPrivate = repo.visibility === 'PUBLIC';
+        var msg = toPrivate
+          ? '由公开改为私密后，其他贡献者将失去访问权，且切换立即生效。确认继续？'
+          : '改为公开后，所有登录用户均可查看和贡献本仓库。确认继续？';
+        UI.confirmDialog('切换仓库可见性', msg, '确认切换', toPrivate).then(function (ok) {
+          if (!ok) { return; }
+          API.switchVisibility(repo.id, toPrivate ? 'PRIVATE' : 'PUBLIC').then(function () {
+            window.location.reload();
+          });
+        });
+      });
+    }
+  }
+})();
+</script>
+</body>
+</html>

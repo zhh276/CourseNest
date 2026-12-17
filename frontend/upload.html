@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>上传资料 · AI 辅助校园学习工具</title>
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<div id="topbar"></div>
+
+<main class="container">
+  <div class="breadcrumb"><a href="index.html">仓库首页</a> / 上传资料</div>
+  <div class="page-head"><div>
+    <h1 class="page-title">上传资料</h1>
+    <p class="page-sub" id="repo-name">选择目标仓库，上传 PDF / PPTX / DOCX 文件</p>
+  </div></div>
+
+  <div class="notice">
+    <span>⚠</span>
+    <div><strong>可见性提醒：</strong>上传到公开仓库的内容将对所有登录用户可见。请确认你有权传播这些资料，勿上传无权公开的材料。</div>
+  </div>
+
+  <div class="card">
+    <label style="display:block;font-weight:600;margin-bottom:6px">目标仓库</label>
+    <select id="repo-select" class="search" style="max-width:420px;margin-bottom:18px"></select>
+
+    <div class="dropzone" id="dropzone">
+      <div class="dropzone-icon">⬆</div>
+      <div class="dropzone-title">拖拽文件到此处，或点击选择文件</div>
+      <div class="dropzone-hint">支持 PDF / PPTX / DOCX · 单文件不超过 50 MB · 单次不超过 10 个文件 · 单仓库不超过 500 MB</div>
+    </div>
+    <input type="file" id="file-input" multiple accept=".pdf,.pptx,.docx" class="hidden">
+
+    <div id="upload-list" style="margin-top:20px"></div>
+  </div>
+</main>
+
+<script src="assets/js/mock-data.js"></script>
+<script src="assets/js/api.js"></script>
+<script src="assets/js/common.js"></script>
+<script>
+(function () {
+  document.getElementById('topbar').innerHTML = UI.renderTopbar('upload.html');
+  var select = document.getElementById('repo-select');
+  var list = document.getElementById('upload-list');
+  var dropzone = document.getElementById('dropzone');
+  var fileInput = document.getElementById('file-input');
+  var preselect = new URLSearchParams(window.location.search).get('repo') || '';
+
+  API.getRepos().then(function (repos) {
+    select.innerHTML = repos.map(function (r) {
+      return '<option value="' + r.id + '"' + (r.id === preselect ? ' selected' : '') + '>' +
+        UI.esc(r.name) + '（' + (r.visibility === 'PUBLIC' ? '公开' : '私密') + '）</option>';
+    }).join('');
+  });
+
+  dropzone.addEventListener('click', function () { fileInput.click(); });
+  ['dragenter', 'dragover'].forEach(function (evt) {
+    dropzone.addEventListener(evt, function (e) { e.preventDefault(); dropzone.classList.add('dragover'); });
+  });
+  ['dragleave', 'drop'].forEach(function (evt) {
+    dropzone.addEventListener(evt, function (e) { e.preventDefault(); dropzone.classList.remove('dragover'); });
+  });
+  dropzone.addEventListener('drop', function (e) { handleFiles(e.dataTransfer.files); });
+  fileInput.addEventListener('change', function () { handleFiles(fileInput.files); });
+
+  function handleFiles(files) {
+    var arr = Array.prototype.slice.call(files);
+    if (!arr.length) { return; }
+    if (arr.length > 10) { alert('单次最多上传 10 个文件'); return; }
+    var oversized = arr.filter(function (f) { return f.size > 50 * 1024 * 1024; });
+    if (oversized.length) { alert('单个文件不能超过 50 MB：' + oversized.map(function (f) { return f.name; }).join('、')); return; }
+
+    // 先渲染待解析状态
+    list.innerHTML = arr.map(function (f, i) {
+      return '<div class="upload-row" id="row-' + i + '"><span class="file-icon">FILE</span>' +
+        '<div class="item-main"><div class="item-title">' + UI.esc(f.name) + '</div>' +
+        '<div class="item-sub">' + (f.size / 1024).toFixed(1) + ' KB</div>' +
+        '<div class="progress"><div class="progress-bar" id="bar-' + i + '" style="width:10%"></div></div></div>' +
+        '<span id="st-' + i + '">' + UI.statusBadge('PENDING') + '</span></div>';
+    }).join('');
+
+    // 通过接口上传；单文件失败不阻塞其他文件
+    API.uploadFiles(arr.map(function (f) { return { name: f.name, size: f.size }; })).then(function (results) {
+      results.forEach(function (r, i) {
+        document.getElementById('bar-' + i).style.width = r.parse_status === 'FAILED' ? '40%' : '100%';
+        document.getElementById('st-' + i).innerHTML = UI.statusBadge(r.parse_status);
+      });
+    });
+  }
+})();
+</script>
+</body>
+</html>

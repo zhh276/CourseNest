@@ -41,9 +41,17 @@ CourseNest 是一个面向校园课程的仓库协作平台。本仓库当前包
 │   ├── schema.sql           # 完整建库脚本
 │   ├── 数据字典.md
 │   └── migrations/          # 增量迁移脚本
-└── doc/
-    └── permissions.md       # 权限规则说明
+├── doc/
+│   └── permissions.md       # 权限规则说明
+└── frontend/                # 成员 C 前端静态原型（原生 HTML/CSS/JS）
+    ├── index.html           # 仓库首页
+    ├── FRONTEND-README.md   # 前端对接与运行说明
+    ├── PAGES.md             # 页面结构清单
+    ├── TEST-CHECKLIST.md    # 端到端测试清单与演示脚本
+    └── assets/              # 样式与预留接口层（mock / 真实后端可切换）
 ```
+
+前端原型详见 `frontend/FRONTEND-README.md`：直接用浏览器打开 `frontend/index.html` 即可演示；`assets/js/api.js` 顶部的 `MOCK` 开关可切换演示数据与真实后端接口。
 
 ## 本地运行
 

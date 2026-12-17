@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>登录 / 注册 · AI 辅助校园学习工具</title>
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+
+<main class="auth-page">
+  <div class="auth-card">
+    <div class="auth-brand"><span class="logo-icon">AI</span> 校园学习工具</div>
+    <p class="auth-sub">课程仓库协作平台</p>
+
+    <div class="tabs auth-tabs">
+      <button class="tab active" data-mode="login">登录</button>
+      <button class="tab" data-mode="register">注册</button>
+    </div>
+
+    <div id="err" class="auth-err hidden"></div>
+
+    <form id="form" novalidate>
+      <label class="field-label" for="username">用户名</label>
+      <input class="field-input" id="username" name="username" autocomplete="username" placeholder="请输入用户名" maxlength="15">
+
+      <label class="field-label" for="password">密码</label>
+      <input class="field-input" id="password" name="password" type="password" autocomplete="current-password" placeholder="请输入密码">
+
+      <div id="display-wrap" class="hidden">
+        <label class="field-label" for="displayName">显示名称（选填）</label>
+        <input class="field-input" id="displayName" name="displayName" placeholder="例如：林同学" maxlength="15">
+      </div>
+
+      <button class="btn btn-primary auth-submit" id="submit" type="submit">登录</button>
+    </form>
+
+    <div class="auth-hint" id="hint">
+      演示账号：<code>lin123</code>（林同学）、<code>chen456</code>（陈同学）、<code>admin</code>（管理员），密码任意填写。
+    </div>
+    <div class="auth-hint hidden" id="hint2">
+      注册后自动登录。用户名为全局唯一，长度不超过 15 个字符。
+    </div>
+  </div>
+</main>
+
+<script src="assets/js/mock-data.js"></script>
+<script src="assets/js/api.js"></script>
+<script src="assets/js/common.js"></script>
+<script>
+(function () {
+  var mode = 'login';
+  var err = document.getElementById('err');
+  var form = document.getElementById('form');
+  var wrap = document.getElementById('display-wrap');
+  var submit = document.getElementById('submit');
+  var hint = document.getElementById('hint');
+  var hint2 = document.getElementById('hint2');
+
+  document.querySelectorAll('.auth-tabs .tab').forEach(function (t) {
+    t.addEventListener('click', function () {
+      document.querySelectorAll('.auth-tabs .tab').forEach(function (x) { x.classList.remove('active'); });
+      t.classList.add('active');
+      mode = t.getAttribute('data-mode');
+      wrap.classList.toggle('hidden', mode !== 'register');
+      hint.classList.toggle('hidden', mode === 'register');
+      hint2.classList.toggle('hidden', mode !== 'register');
+      submit.textContent = mode === 'login' ? '登录' : '注册并登录';
+      err.classList.add('hidden');
+      form.reset();
+    });
+  });
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var username = document.getElementById('username').value.trim();
+    var password = document.getElementById('password').value;
+    var displayName = document.getElementById('displayName').value.trim();
+    err.classList.add('hidden');
+    if (!username || !password) {
+      err.textContent = '请填写用户名和密码';
+      err.classList.remove('hidden');
+      return;
+    }
+    submit.disabled = true;
+    submit.textContent = '处理中…';
+
+    var task = mode === 'login'
+      ? API.login(username, password)
+      : API.register(username, password, displayName);
+
+    task.then(function () {
+      window.location.href = 'index.html';
+    }).catch(function (e2) {
+      err.textContent = e2 && e2.message ? e2.message : '操作失败，请重试';
+      err.classList.remove('hidden');
+      submit.disabled = false;
+      submit.textContent = mode === 'login' ? '登录' : '注册并登录';
+    });
+  });
+})();
+</script>
+</body>
+</html>
