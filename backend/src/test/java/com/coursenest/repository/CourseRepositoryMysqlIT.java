@@ -44,9 +44,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -461,6 +463,65 @@ class CourseRepositoryMysqlIT {
                                 }
                                 """))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("真实MySQL完成公开仓库审计列表和所有者审计查询")
+    void auditQueryUsesRealMysqlAndCurrentVisibility() throws Exception {
+        MockHttpSession owner = registerAndLogin(TEST_PREFIX + "auditowner");
+        long repositoryId = createRepository(owner, "真实公开审计仓库", "ZZIT103", "PUBLIC");
+        createRepository(owner, "真实私密审计仓库", "ZZIT104", "PRIVATE");
+
+        mockMvc.perform(put("/api/repositories/{id}", repositoryId)
+                        .session(owner)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "真实公开审计仓库更新",
+                                  "description": "",
+                                  "visibility": "PUBLIC"
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        insertAdmin(TEST_PREFIX + "admin");
+        MockHttpSession admin = login(TEST_PREFIX + "admin");
+        mockMvc.perform(get("/api/admin/repositories/audits")
+                        .session(admin)
+                        .param("repositoryId", String.valueOf(repositoryId))
+                        .param("page", "1")
+                        .param("size", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(2))
+                .andExpect(jsonPath("$.data.records[0].action").value("UPDATE_REPOSITORY"))
+                .andExpect(jsonPath("$.data.records[0].beforeData.name")
+                        .value("真实公开审计仓库"))
+                .andExpect(jsonPath("$.data.records[0].afterData.name")
+                        .value("真实公开审计仓库更新"));
+
+        mockMvc.perform(put("/api/repositories/{id}", repositoryId)
+                        .session(owner)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "真实公开审计仓库更新",
+                                  "description": "",
+                                  "visibility": "PRIVATE"
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/admin/repositories/audits")
+                        .session(admin)
+                        .param("repositoryId", String.valueOf(repositoryId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(0));
+        mockMvc.perform(get("/api/repositories/{id}/audits", repositoryId).session(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(3))
+                .andExpect(jsonPath("$.data.records[0].action").value("CHANGE_VISIBILITY"));
     }
 
     @Test

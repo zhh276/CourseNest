@@ -73,10 +73,6 @@ POST /api/auth/logout     退出并销毁 Session
 X-CSRF-TOKEN: 返回的 token
 ```
 
-## 下一步
-
-实现仓库可见性切换和课程编号修改。仓库相关接口继续使用内部仓库 ID 鉴权；按技术架构书，无权访问和仓库不存在统一返回 404。
-
 ## 课程仓库接口
 
 ```text
@@ -88,3 +84,20 @@ GET  /api/repositories/{id}        查询有权访问的仓库详情
 搜索参数：`GET /api/repositories?keyword=课程编号或名称`。
 
 访问他人私密仓库和访问不存在的仓库统一返回 404。
+
+## 审计查询接口
+
+```text
+GET /api/repositories/{repositoryId}/audits  所有者查询本人仓库审计
+GET /api/admin/repositories/audits           管理员查询当前公开仓库审计
+```
+
+查询参数：
+
+- `repositoryId`：管理员列表可选，按仓库筛选。
+- `action`：审计动作，如 `CREATE_REPOSITORY`、`UPDATE_CONTENT`。
+- `operatorId`：操作人用户 ID。
+- `startTime`、`endTime`：ISO 时间，如 `2026-12-22T10:00:00`。
+- `page`、`size`：页码从 1 开始，默认 20 条，最大 100 条。
+
+管理员列表在查询条件中关联仓库当前状态，只返回 `PUBLIC` 且未删除仓库的审计；公开仓库转私密或软删除后立即不可见。所有者列表仅本人可访问：其他用户访问公开仓库返回 403，访问私密或不存在仓库返回 404。分页结果按 `createdAt`、`id` 倒序排列。
