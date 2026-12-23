@@ -525,6 +525,88 @@ class CourseRepositoryMysqlIT {
     }
 
     @Test
+    @DisplayName("真实MySQL完成管理员公开课程列表和集中治理")
+    void adminRepositoryGovernanceUsesRealMysql() throws Exception {
+        MockHttpSession owner = registerAndLogin(TEST_PREFIX + "govowner");
+        long publicId = createRepository(owner, "真实治理公开课程", "ZZIT701", "PUBLIC");
+        long privateId = createRepository(owner, "真实治理私密课程", "ZZIT702", "PRIVATE");
+        MvcResult contentResult = mockMvc.perform(
+                        post("/api/repositories/{id}/contents", publicId)
+                                .session(owner)
+                                .with(csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                          "contentType": "NOTE",
+                                          "title": "真实治理笔记",
+                                          "bodyText": "待治理内容"
+                                        }
+                                        """))
+                .andExpect(status().isOk())
+                .andReturn();
+        long contentId = objectMapper
+                .readTree(contentResult.getResponse().getContentAsString())
+                .path("data")
+                .path("id")
+                .asLong();
+
+        insertAdmin(TEST_PREFIX + "admin");
+        MockHttpSession admin = login(TEST_PREFIX + "admin");
+
+        mockMvc.perform(get("/api/admin/repositories")
+                        .session(admin)
+                        .param("keyword", "ZZIT701"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(1))
+                .andExpect(jsonPath("$.data.records[0].ownerUsername")
+                        .value(TEST_PREFIX + "govowner"))
+                .andExpect(jsonPath("$.data.records[0].contentCount").value(1));
+        mockMvc.perform(get("/api/admin/repositories/{id}", privateId).session(admin))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(patch("/api/admin/repositories/{id}/name", publicId)
+                        .session(admin)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "真实治理公开课程改名"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("真实治理公开课程改名"));
+        mockMvc.perform(patch("/api/admin/repositories/{id}/course-code", publicId)
+                        .session(admin)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "courseCode": "ZZIT703"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.courseCode").value("ZZIT703"));
+
+        mockMvc.perform(get("/api/admin/repositories/{id}/contents", publicId)
+                        .session(admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].id").value(contentId));
+        mockMvc.perform(delete("/api/admin/contents/{id}", contentId)
+                        .session(admin)
+                        .with(csrf()))
+                .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/admin/repositories/{id}", publicId)
+                        .session(admin)
+                        .with(csrf()))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/admin/repositories")
+                        .session(admin)
+                        .param("keyword", "ZZIT703"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(0));
+    }
+
+    @Test
     @DisplayName("真实MySQL两个仓库并发修改为同一编号只有一个成功")
     void concurrentCourseCodeUpdateOnMysqlAllowsOnlyOneWinner() throws Exception {
         TestUser owner = insertUser(TEST_PREFIX + "owner", "STUDENT");

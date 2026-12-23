@@ -13,9 +13,10 @@ CourseNest 是一个面向校园课程的仓库协作平台。本仓库当前包
 - 公开仓库、私密仓库、所有者和管理员的统一权限控制。
 - 仓库创建、更新、可见性切换、编号修改和删除的审计记录。
 - 管理员公开仓库审计列表和所有者本人仓库审计查询，支持筛选、分页。
+- 管理员公开课程列表，以及集中的改名、改编号、内容查看/删除和仓库删除接口。
 - H2 自动化测试和可选的本地 MySQL 集成测试。
 
-以下模块尚未完成：文件上传下载、管理员公开课程治理接口、B 侧 AI 检索与模型调用和 Docker 部署。
+以下模块尚未完成：文件上传下载、B 侧 AI 检索与模型调用和 Docker 部署。
 
 ## 技术栈
 
@@ -123,6 +124,20 @@ DELETE /api/repositories/{repositoryId}
 - 管理员可以读取公开仓库，并修改公开仓库的课程编号或删除公开仓库。
 - 管理员不能读取、修改或删除他人私密仓库。
 - 不存在、已删除和无权访问的私密仓库统一返回 404，避免泄露仓库是否存在。
+
+### 管理员课程治理
+
+```text
+GET    /api/admin/repositories                       分页查询公开课程仓库
+GET    /api/admin/repositories/{repositoryId}        查询公开课程治理详情
+PATCH  /api/admin/repositories/{repositoryId}/name   修改公开课程仓库名称
+PATCH  /api/admin/repositories/{repositoryId}/course-code  修改公开课程编号
+GET    /api/admin/repositories/{repositoryId}/contents     查看公开仓库内容
+DELETE /api/admin/repositories/{repositoryId}        删除公开课程仓库
+DELETE /api/admin/contents/{contentId}               删除公开仓库内容
+```
+
+列表返回课程编号、仓库名称、所有者、未删除内容数、更新时间和分页信息，支持按课程编号、仓库名称或所有者用户名搜索。所有接口仅管理员可用，只返回或治理当前公开且未删除的仓库；私密和已删除仓库统一返回 404。
 
 ### 审计查询
 

@@ -85,6 +85,22 @@ GET  /api/repositories/{id}        查询有权访问的仓库详情
 
 访问他人私密仓库和访问不存在的仓库统一返回 404。
 
+## 管理员课程治理接口
+
+```text
+GET    /api/admin/repositories                        分页查询公开课程仓库
+GET    /api/admin/repositories/{repositoryId}         查询公开课程治理详情
+PATCH  /api/admin/repositories/{repositoryId}/name    修改公开课程仓库名称
+PATCH  /api/admin/repositories/{repositoryId}/course-code  修改公开课程编号
+GET    /api/admin/repositories/{repositoryId}/contents      查看公开仓库内容
+DELETE /api/admin/repositories/{repositoryId}         删除公开课程仓库
+DELETE /api/admin/contents/{contentId}                删除公开仓库内容
+```
+
+列表支持 `keyword`、`page`、`size`，默认每页 20 条、最大 100 条，按更新时间倒序返回。响应包含课程编号、仓库名称、所有者、未删除内容数和更新时间。`keyword` 可匹配仓库名称、课程编号或所有者用户名。
+
+所有 `/api/admin/**` 接口仅允许管理员访问。列表和详情只返回当前 `PUBLIC` 且未删除的仓库；私密和已删除仓库统一返回 404。改名、改编号和删除仓库继续复用原行业务权限与审计逻辑，内容治理只能删除公开仓库内容。
+
 ## 审计查询接口
 
 ```text
