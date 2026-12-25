@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 问答 · AI 辅助校园学习工具</title>
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<div id="topbar"></div>
+
+<main class="container">
+  <div class="breadcrumb"><a href="index.html">仓库首页</a> / AI 问答</div>
+  <div class="page-head"><div>
+    <h1 class="page-title">课程内 AI 问答</h1>
+    <p class="page-sub" id="repo-name">仅检索当前仓库资料，回答必须带出处</p>
+  </div></div>
+
+  <div class="chat-layout">
+    <div class="chat-box">
+      <div class="chat-messages" id="messages">
+        <div class="msg ai"><div><div class="msg-label">AI 助手</div>
+          <div class="msg-bubble">你好！我可以基于当前仓库的资料回答问题，并给出原文出处。请问你想了解什么？</div>
+        </div></div>
+      </div>
+      <div class="chat-input">
+        <input id="question" placeholder="输入你的问题，例如：洛必达法则的使用条件是什么？">
+        <button class="btn btn-primary" id="btn-send">发送</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="side-card"><h4>当前仓库</h4><div class="side-tip" id="repo-info">加载中…</div></div>
+      <div class="side-card"><h4>回答规则</h4><div class="side-tip">
+        1. 只使用当前仓库可见资料<br>
+        2. 回答附文件名、上传者、页码<br>
+        3. 资料未覆盖时明确提示<br>
+        4. 对话默认仅本人可见
+      </div></div>
+      <div class="side-card"><h4>试试这些问题</h4><div class="side-tip">
+        <a href="#" class="preset">洛必达法则的使用条件？</a><br>
+        <a href="#" class="preset">资料未涉及的问题</a><br>
+        <a href="#" class="preset">模拟超时</a>
+      </div></div>
+    </div>
+  </div>
+</main>
+
+<script src="assets/js/mock-data.js"></script>
+<script src="assets/js/api.js"></script>
+<script src="assets/js/common.js"></script>
+<script>
+(function () {
+  document.getElementById('topbar').innerHTML = UI.renderTopbar('ai-chat.html');
+  var id = new URLSearchParams(window.location.search).get('repo') || 'r1';
+  var messages = document.getElementById('messages');
+  var input = document.getElementById('question');
+
+  API.getRepo(id).then(function (repo) {
+    document.getElementById('repo-name').textContent = '当前仓库：' + repo.name + '（' + (repo.visibility === 'PUBLIC' ? '公开' : '私密') + '） · 仅检索本仓库资料';
+    document.getElementById('repo-info').innerHTML = UI.esc(repo.name) + '<br><span class="repo-code">' + UI.esc(repo.course_code) + '</span>';
+  }).catch(function () { UI.goError('forbidden'); });
+
+  function appendMsg(role, html) {
+    var div = document.createElement('div');
+    div.className = 'msg ' + role;
+    div.innerHTML = '<div><div class="msg-label">' + (role === 'user' ? '我' : 'AI 助手') + '</div><div class="msg-bubble">' + html + '</div></div>';
+    messages.appendChild(div);
+    messages.scrollTop = messages.scrollHeight;
+  }
+
+  function ask(q) {
+    if (!q.trim()) { return; }
+    appendMsg('user', UI.esc(q));
+    input.value = '';
+    var loading = document.createElement('div');
+    loading.className = 'msg ai';
+    loading.innerHTML = '<div><div class="msg-label">AI 助手</div><div class="msg-bubble">正在检索当前仓库资料…</div></div>';
+    messages.appendChild(loading);
+    messages.scrollTop = messages.scrollHeight;
+
+    API.askAI(q, id).then(function (res) {
+      messages.removeChild(loading);
+      var html = UI.esc(res.answer);
+      if (res.citations && res.citations.length) {
+        html += '<div class="citation"><strong>出处：</strong>' + res.citations.map(function (c) {
+          return UI.esc(c.file) + '（' + UI.esc(c.uploader) + '，' + UI.esc(c.location) + '）';
+        }).join('<br>') + '</div>';
+      }
+      if (!res.covered) {
+        html += '<div style="margin-top:8px"><a href="error.html?type=uncovered">了解详情</a></div>';
+      }
+      appendMsg('ai', html);
+    }).catch(function (err) {
+      messages.removeChild(loading);
+      appendMsg('ai', UI.esc(err.message || '服务异常') + ' <a href="error.html?type=' + (err.type || 'timeout') + '">查看处理方式</a>');
+    });
+  }
+
+  document.getElementById('btn-send').addEventListener('click', function () { ask(input.value); });
+  input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { ask(input.value); } });
+  // 从错题复盘页“继续练习”跳转而来时，预填问题
+  var fromMistake = new URLSearchParams(window.location.search).get('q');
+  if (fromMistake) { input.value = fromMistake; }
+  document.querySelectorAll('.preset').forEach(function (a) {
+    a.addEventListener('click', function (e) {
+      e.preventDefault();
+      ask(a.textContent.trim());
+    });
+  });
+})();
+</script>
+</body>
+</html>

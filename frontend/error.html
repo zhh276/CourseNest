@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>状态提示 · AI 辅助校园学习工具</title>
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<div id="topbar"></div>
+
+<main class="container">
+  <div class="error-wrap">
+    <div class="error-icon" id="icon">!</div>
+    <h1 class="error-title" id="title">无权访问</h1>
+    <p class="error-desc" id="desc">你无权访问该仓库。</p>
+    <div class="error-actions">
+      <a class="btn btn-primary" href="index.html">返回仓库首页</a>
+      <button class="btn btn-ghost" id="btn-retry">重试</button>
+    </div>
+  </div>
+</main>
+
+<script src="assets/js/mock-data.js"></script>
+<script src="assets/js/api.js"></script>
+<script src="assets/js/common.js"></script>
+<script>
+(function () {
+  document.getElementById('topbar').innerHTML = UI.renderTopbar('');
+  var type = new URLSearchParams(window.location.search).get('type') || 'not-found';
+
+  var MAP = {
+    'not-found': {
+      title: '无法访问该仓库',
+      desc: '该仓库不存在，或你无权访问。系统不区分这两种情况，返回统一结果。'
+    },
+    forbidden: {
+      title: '无法访问该仓库',
+      desc: '该仓库不存在，或你无权访问。系统不区分这两种情况，返回统一结果。'
+    },
+    duplicate: {
+      title: '该编号不可用',
+      desc: '课程编号已被占用，请更换后重试。系统不显示占用者的用户名、仓库名称或访问链接。'
+    },
+    'parse-failed': {
+      title: '文件解析失败',
+      desc: '该文件解析失败，同仓库其他资料与问答仍可正常使用。你可以重试或删除后重新上传。'
+    },
+    uncovered: {
+      title: '当前资料未涉及',
+      desc: '当前仓库资料未覆盖该问题，系统不会使用模型自身知识或其他仓库内容冒充课程资料。你可以补充资料后再试。'
+    },
+    timeout: {
+      title: 'AI 服务超时',
+      desc: '本次问答超时，你的问题已保留。请稍后重试。'
+    }
+  };
+
+  var info = MAP[type] || MAP['not-found'];
+  document.getElementById('title').textContent = info.title;
+  document.getElementById('desc').textContent = info.desc;
+  document.title = info.title + ' · AI 辅助校园学习工具';
+
+  document.getElementById('btn-retry').addEventListener('click', function () {
+    if (type === 'uncovered' || type === 'timeout') {
+      window.location.href = 'ai-chat.html';
+    } else if (type === 'parse-failed') {
+      window.location.href = 'upload.html';
+    } else {
+      window.history.back();
+    }
+  });
+})();
+</script>
+</body>
+</html>

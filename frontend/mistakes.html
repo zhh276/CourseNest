@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>错题复盘 · AI 辅助校园学习工具</title>
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<div id="topbar"></div>
+
+<main class="container">
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">错题与复盘</h1>
+      <p class="page-sub">错题可绑定知识点，错因可留空；支持按知识点筛选、标记已复盘与继续练习。</p>
+    </div>
+    <button class="btn btn-primary" id="btn-add">+ 记录错题</button>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="toolbar">
+    <select class="search" id="filter-repo" style="flex:0 0 220px"></select>
+    <select class="search" id="filter-point" style="flex:0 0 180px"></select>
+    <div class="tabs">
+      <button class="tab active" data-filter="all">全部</button>
+      <button class="tab" data-filter="unreviewed">待复盘</button>
+      <button class="tab" data-filter="reviewed">已复盘</button>
+    </div>
+  </div>
+
+  <div id="list"></div>
+</main>
+
+<script src="assets/js/mock-data.js"></script>
+<script src="assets/js/api.js"></script>
+<script src="assets/js/common.js"></script>
+<script>
+(function () {
+  document.getElementById('topbar').innerHTML = UI.renderTopbar('mistakes.html');
+  var listEl = document.getElementById('list');
+  var filterRepo = document.getElementById('filter-repo');
+  var filterPoint = document.getElementById('filter-point');
+  var statusFilter = 'all';
+  var all = [];
+
+  API.getCurrentUser().then(function (me) {
+    window._me = me;
+    return Promise.all([API.getMistakes(), API.getRepos()]);
+  }).then(function (res) {
+    all = res[0];
+    var repos = res[1];
+    filterRepo.innerHTML = '<option value="">全部仓库</option>' + repos.map(function (r) {
+      return '<option value="' + r.id + '">' + UI.esc(r.name) + '</option>';
+    }).join('');
+    var points = [];
+    all.forEach(function (x) { if (points.indexOf(x.knowledge_point) < 0) { points.push(x.knowledge_point); } });
+    filterPoint.innerHTML = '<option value="">全部知识点</option>' + points.map(function (p) {
+      return '<option value="' + UI.esc(p) + '">' + UI.esc(p) + '</option>';
+    }).join('');
+    renderStats();
+    render();
+  });
+
+  function renderStats() {
+    var total = all.length;
+    var unreviewed = all.filter(function (x) { return !x.reviewed; }).length;
+    var points = {};
+    all.forEach(function (x) { points[x.knowledge_point] = 1; });
+    document.getElementById('stats').innerHTML =
+      '<div class="stat"><div class="stat-num">' + total + '</div><div class="stat-label">错题总数</div></div>' +
+      '<div class="stat"><div class="stat-num">' + unreviewed + '</div><div class="stat-label">待复盘</div></div>' +
+      '<div class="stat"><div class="stat-num">' + (total - unreviewed) + '</div><div class="stat-label">已复盘</div></div>' +
+      '<div class="stat"><div class="stat-num">' + Object.keys(points).length + '</div><div class="stat-label">知识点数</div></div>';
+  }
+
+  function cardHtml(x) {
+    return '<article class="card mistake-card" data-id="' + x.id + '">' +
+      '<div class="repo-card-top"><span class="kp-tag">' + UI.esc(x.knowledge_point) + '</span>' +
+      (x.reviewed
+        ? '<span class="badge badge-public"><span class="dot"></span>已复盘</span>'
+        : '<span class="badge badge-private"><span class="dot"></span>待复盘</span>') +
+      '</div>' +
+      '<p class="mistake-q">' + UI.esc(x.question) + '</p>' +
+      '<div class="item-sub">错因：' + (x.reason ? UI.esc(x.reason) : '<span style="color:var(--muted)">（未填写）</span>') + '</div>' +
+      '<div class="repo-meta"><span>仓库：' + UI.esc(x.repoName) + '</span><span>记录于：' + x.created_at + '</span></div>' +
+      '<div class="mistake-actions">' +
+      '<button class="btn btn-sm btn-ghost" data-act="practice">继续练习</button>' +
+      '<button class="btn btn-sm ' + (x.reviewed ? 'btn-ghost' : 'btn-primary') + '" data-act="review">' +
+      (x.reviewed ? '取消复盘' : '标记已复盘') + '</button>' +
+      '</div></article>';
+  }
+
+  function render() {
+    var repoId = filterRepo.value;
+    var point = filterPoint.value;
+    var list = all.filter(function (x) {
+      if (repoId && String(x.repository_id) !== String(repoId)) { return false; }
+      if (point && x.knowledge_point !== point) { return false; }
+      if (statusFilter === 'unreviewed' && x.reviewed) { return false; }
+      if (statusFilter === 'reviewed' && !x.reviewed) { return false; }
+      return true;
+    });
+    if (!list.length) {
+      listEl.innerHTML = '<div class="empty"><div class="empty-icon">◇</div><div>没有符合条件的错题</div></div>';
+      return;
+    }
+    listEl.innerHTML = '<div class="grid">' + list.map(cardHtml).join('') + '</div>';
+  }
+
+  filterRepo.addEventListener('change', render);
+  filterPoint.addEventListener('change', render);
+  document.querySelectorAll('.tab').forEach(function (t) {
+    t.addEventListener('click', function () {
+      document.querySelectorAll('.tab').forEach(function (x) { x.classList.remove('active'); });
+      t.classList.add('active');
+      statusFilter = t.getAttribute('data-filter');
+      render();
+    });
+  });
+
+  listEl.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-act]');
+    if (!btn) { return; }
+    var card = btn.closest('.mistake-card');
+    var id = card.getAttribute('data-id');
+    var act = btn.getAttribute('data-act');
+    if (act === 'review') {
+      var rec = all.find(function (x) { return String(x.id) === String(id); });
+      API.markReviewed(id, !rec.reviewed).then(function () {
+        rec.reviewed = !rec.reviewed;
+        renderStats();
+        render();
+      });
+    } else if (act === 'practice') {
+      var r = all.find(function (x) { return String(x.id) === String(id); });
+      window.location.href = 'ai-chat.html?repo=' + r.repository_id + '&q=' + encodeURIComponent(r.question);
+    }
+  });
+
+  document.getElementById('btn-add').addEventListener('click', function () {
+    var mask = document.createElement('div');
+    mask.className = 'modal-mask';
+    mask.innerHTML = '<div class="modal"><h3>记录错题</h3>' +
+      '<label class="field-label" for="m-repo">所属仓库</label>' +
+      '<select class="field-input" id="m-repo"></select>' +
+      '<label class="field-label" for="m-point">知识点</label>' +
+      '<input class="field-input" id="m-point" placeholder="例如：洛必达法则">' +
+      '<label class="field-label" for="m-q">题目 / 疑问</label>' +
+      '<textarea class="field-input" id="m-q" rows="3" placeholder="记录题目或疑问"></textarea>' +
+      '<label class="field-label" for="m-reason">错因（选填）</label>' +
+      '<input class="field-input" id="m-reason" placeholder="可留空">' +
+      '<div class="modal-actions"><button class="btn btn-ghost" data-act="cancel">取消</button>' +
+      '<button class="btn btn-primary" data-act="save">保存</button></div></div>';
+    document.body.appendChild(mask);
+    API.getRepos().then(function (repos) {
+      document.getElementById('m-repo').innerHTML = repos.map(function (r) {
+        return '<option value="' + r.id + '">' + UI.esc(r.name) + '</option>';
+      }).join('');
+    });
+    mask.addEventListener('click', function (ev) {
+      var act = ev.target.getAttribute('data-act');
+      if (act === 'cancel') { document.body.removeChild(mask); }
+      if (act === 'save') {
+        var data = {
+          repository_id: document.getElementById('m-repo').value,
+          knowledge_point: document.getElementById('m-point').value.trim(),
+          question: document.getElementById('m-q').value.trim(),
+          reason: document.getElementById('m-reason').value.trim()
+        };
+        if (!data.knowledge_point || !data.question) {
+          alert('请填写知识点和题目');
+          return;
+        }
+        API.addMistake(data).then(function (rec) {
+          document.body.removeChild(mask);
+          all.unshift(Object.assign(rec, { repoName: (filterRepo.options[filterRepo.selectedIndex] || {}).text || '当前仓库' }));
+          renderStats();
+          render();
+        });
+      }
+    });
+  });
+})();
+</script>
+</body>
+</html>

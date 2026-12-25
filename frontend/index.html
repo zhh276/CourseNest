@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>仓库首页 · AI 辅助校园学习工具</title>
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<div id="topbar"></div>
+
+<main class="container">
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">课程仓库</h1>
+      <p class="page-sub">公开仓库对所有登录用户可见；私密仓库仅所有者可访问。</p>
+    </div>
+    <button class="btn btn-primary" id="btn-create">+ 创建仓库</button>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="toolbar">
+    <input class="search" id="search" placeholder="按课程编号或仓库名称搜索公开仓库…">
+    <div class="tabs">
+      <button class="tab active" data-tab="all">全部</button>
+      <button class="tab" data-tab="mine">我的仓库</button>
+    </div>
+  </div>
+
+  <div class="grid" id="repo-grid"></div>
+</main>
+
+<script src="assets/js/mock-data.js"></script>
+<script src="assets/js/api.js"></script>
+<script src="assets/js/common.js"></script>
+<script>
+(function () {
+  document.getElementById('topbar').innerHTML = UI.renderTopbar('index.html');
+  var grid = document.getElementById('repo-grid');
+  var search = document.getElementById('search');
+  var currentTab = 'all';
+  var repos = [];
+
+  API.getCurrentUser().then(function (me) {
+    window._me = me;
+    return API.getRepos();
+  }).then(function (data) {
+    repos = data;
+    renderStats();
+    render();
+  });
+
+  function renderStats() {
+    var pub = repos.filter(function (r) { return r.visibility === 'PUBLIC'; }).length;
+    var mine = repos.filter(function (r) { return r.owner_id === window._me.id; }).length;
+    var totalContents = repos.reduce(function (s, r) { return s + r.contentCount; }, 0);
+    document.getElementById('stats').innerHTML =
+      '<div class="stat"><div class="stat-num">' + repos.length + '</div><div class="stat-label">可访问仓库</div></div>' +
+      '<div class="stat"><div class="stat-num">' + pub + '</div><div class="stat-label">公开仓库</div></div>' +
+      '<div class="stat"><div class="stat-num">' + mine + '</div><div class="stat-label">我的仓库</div></div>' +
+      '<div class="stat"><div class="stat-num">' + totalContents + '</div><div class="stat-label">内容总数</div></div>';
+  }
+
+  function cardHtml(r) {
+    return '<article class="repo-card" data-id="' + r.id + '">' +
+      '<div class="repo-card-top"><span class="repo-name">' + UI.esc(r.name) + '</span>' +
+      UI.visibilityBadge(r.visibility) + '</div>' +
+      '<div><span class="repo-code">' + UI.esc(r.course_code) + '</span></div>' +
+      '<p class="repo-desc">' + UI.esc(r.description || '') + '</p>' +
+      '<div class="repo-meta"><span>所有者：' + UI.esc(r.ownerName) + '</span>' +
+      '<span>更新：' + r.updated_at + '</span><span>内容：' + r.contentCount + ' 项</span></div>' +
+      '</article>';
+  }
+
+  function render() {
+    var kw = search.value.trim().toLowerCase();
+    var list = repos.filter(function (r) {
+      if (currentTab === 'mine' && r.owner_id !== window._me.id) { return false; }
+      if (kw && !(r.name.toLowerCase().indexOf(kw) >= 0 || r.course_code.toLowerCase().indexOf(kw) >= 0)) { return false; }
+      return true;
+    });
+    if (!list.length) {
+      grid.innerHTML = '<div class="empty" style="grid-column:1/-1"><div class="empty-icon">◇</div><div>没有符合条件的仓库</div></div>';
+      return;
+    }
+    grid.innerHTML = list.map(cardHtml).join('');
+  }
+
+  search.addEventListener('input', render);
+  document.querySelectorAll('.tab').forEach(function (t) {
+    t.addEventListener('click', function () {
+      document.querySelectorAll('.tab').forEach(function (x) { x.classList.remove('active'); });
+      t.classList.add('active');
+      currentTab = t.getAttribute('data-tab');
+      render();
+    });
+  });
+  grid.addEventListener('click', function (e) {
+    var card = e.target.closest('.repo-card');
+    if (card) { window.location.href = 'repo-detail.html?id=' + card.getAttribute('data-id'); }
+  });
+  document.getElementById('btn-create').addEventListener('click', function () {
+    UI.confirmDialog('功能占位', '创建仓库属于成员 A 的平台与权限范围，本演示聚焦前端页面结构。', '知道了');
+  });
+})();
+</script>
+</body>
+</html>
