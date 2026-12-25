@@ -3,6 +3,7 @@ DROP TABLE IF EXISTS ai_messages;
 DROP TABLE IF EXISTS ai_conversations;
 DROP TABLE IF EXISTS document_chunks;
 DROP TABLE IF EXISTS audit_logs;
+DROP TABLE IF EXISTS repository_files;
 DROP TABLE IF EXISTS repository_contents;
 DROP TABLE IF EXISTS course_repositories;
 DROP TABLE IF EXISTS users;
@@ -68,6 +69,15 @@ CREATE TABLE repository_contents (
     CONSTRAINT fk_contents_repository FOREIGN KEY (repository_id) REFERENCES course_repositories(id),
     CONSTRAINT fk_contents_author FOREIGN KEY (author_id) REFERENCES users(id),
     CONSTRAINT fk_contents_deleted_by FOREIGN KEY (deleted_by) REFERENCES users(id)
+);
+
+CREATE TABLE repository_files (
+    content_id BIGINT PRIMARY KEY,
+    storage_path VARCHAR(512) NOT NULL,
+    original_name VARCHAR(255) NOT NULL,
+    mime_type VARCHAR(100),
+    file_size BIGINT NOT NULL,
+    CONSTRAINT fk_files_content FOREIGN KEY (content_id) REFERENCES repository_contents(id)
 );
 
 CREATE TABLE document_chunks (

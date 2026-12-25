@@ -8,3 +8,7 @@ spring:
     init:
       mode: always
       schema-locations: classpath:schema-test.sql
+
+coursenest:
+  storage:
+    root: target/test-uploads

@@ -10,7 +10,10 @@ import com.coursenest.content.dto.ContentResponse;
 import com.coursenest.content.dto.CreateContentRequest;
 import com.coursenest.content.dto.UpdateContentRequest;
 import com.coursenest.content.entity.RepositoryContent;
+import com.coursenest.content.entity.RepositoryFile;
 import com.coursenest.content.mapper.RepositoryContentMapper;
+import com.coursenest.content.mapper.RepositoryFileMapper;
+import com.coursenest.document.DocumentIndexService;
 import com.coursenest.repository.entity.CourseRepository;
 import com.coursenest.user.entity.User;
 import com.coursenest.user.mapper.UserMapper;
@@ -39,17 +42,23 @@ public class RepositoryContentService {
     private final ContentAccessService accessService;
     private final UserMapper userMapper;
     private final AuditService auditService;
+    private final RepositoryFileMapper fileMapper;
+    private final DocumentIndexService documentIndexService;
 
     public RepositoryContentService(
             RepositoryContentMapper contentMapper,
             ContentAccessService accessService,
             UserMapper userMapper,
-            AuditService auditService
+            AuditService auditService,
+            RepositoryFileMapper fileMapper,
+            DocumentIndexService documentIndexService
     ) {
         this.contentMapper = contentMapper;
         this.accessService = accessService;
         this.userMapper = userMapper;
         this.auditService = auditService;
+        this.fileMapper = fileMapper;
+        this.documentIndexService = documentIndexService;
     }
 
     /**
@@ -95,7 +104,7 @@ public class RepositoryContentService {
                         "bodyText", content.getBodyText()
                 )
         );
-        return toResponse(content, currentUser.getUsername());
+        return toResponse(content, currentUser.getUsername(), null);
     }
 
     /**
@@ -122,10 +131,12 @@ public class RepositoryContentService {
 
         List<RepositoryContent> contents = contentMapper.selectList(query);
         Map<Long, User> authors = loadAuthors(contents);
+        Map<Long, RepositoryFile> files = loadFiles(contents);
         return contents.stream()
                 .map(content -> toResponse(
                         content,
-                        findAuthorUsername(authors, content.getAuthorId())
+                        findAuthorUsername(authors, content.getAuthorId()),
+                        files.get(content.getId())
                 ))
                 .toList();
     }
@@ -137,7 +148,7 @@ public class RepositoryContentService {
         );
         User author = userMapper.selectById(content.getAuthorId());
         String authorUsername = author == null ? null : author.getUsername();
-        return toResponse(content, authorUsername);
+        return toResponse(content, authorUsername, fileOf(content));
     }
 
     /**
@@ -164,7 +175,7 @@ public class RepositoryContentService {
         if (!changed) {
             User author = userMapper.selectById(content.getAuthorId());
             String authorUsername = author == null ? null : author.getUsername();
-            return toResponse(content, authorUsername);
+            return toResponse(content, authorUsername, fileOf(content));
         }
 
         LocalDateTime now = LocalDateTime.now();
@@ -198,7 +209,7 @@ public class RepositoryContentService {
                         "bodyText", bodyText
                 )
         );
-        return toResponse(content, currentUser.getUsername());
+        return toResponse(content, currentUser.getUsername(), fileOf(content));
     }
 
     /**
@@ -223,6 +234,7 @@ public class RepositoryContentService {
         if (updatedRows != 1) {
             throw contentNotFound();
         }
+        documentIndexService.deleteChunksOf(content.getId());
 
         auditService.recordContentAction(
                 context.repository(),
@@ -291,6 +303,28 @@ public class RepositoryContentService {
         return author == null ? null : author.getUsername();
     }
 
+    private Map<Long, RepositoryFile> loadFiles(List<RepositoryContent> contents) {
+        List<Long> fileIds = contents.stream()
+                .filter(content -> ContentType.FILE.name().equals(content.getContentType()))
+                .map(RepositoryContent::getId)
+                .toList();
+        if (fileIds.isEmpty()) {
+            return Map.of();
+        }
+        return fileMapper.selectByIds(fileIds).stream()
+                .collect(Collectors.toMap(
+                        RepositoryFile::getContentId,
+                        Function.identity()
+                ));
+    }
+
+    private RepositoryFile fileOf(RepositoryContent content) {
+        if (!ContentType.FILE.name().equals(content.getContentType())) {
+            return null;
+        }
+        return fileMapper.selectById(content.getId());
+    }
+
     private Map<String, Object> auditData(Object... keysAndValues) {
         Map<String, Object> data = new LinkedHashMap<>();
         for (int index = 0; index < keysAndValues.length; index += 2) {
@@ -299,7 +333,11 @@ public class RepositoryContentService {
         return data;
     }
 
-    private ContentResponse toResponse(RepositoryContent content, String authorUsername) {
+    private ContentResponse toResponse(
+            RepositoryContent content,
+            String authorUsername,
+            RepositoryFile file
+    ) {
         return new ContentResponse(
                 content.getId(),
                 content.getRepositoryId(),
@@ -309,6 +347,8 @@ public class RepositoryContentService {
                 content.getTitle(),
                 content.getBodyText(),
                 content.getParseStatus(),
+                file == null ? null : file.getOriginalName(),
+                file == null ? null : file.getFileSize(),
                 content.getCreatedAt(),
                 content.getUpdatedAt()
         );

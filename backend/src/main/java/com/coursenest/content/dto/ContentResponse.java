@@ -11,6 +11,8 @@ public record ContentResponse(
         String title,
         String bodyText,
         String parseStatus,
+        String originalName,
+        Long fileSize,
         LocalDateTime createdAt,
         LocalDateTime updatedAt
 ) {
