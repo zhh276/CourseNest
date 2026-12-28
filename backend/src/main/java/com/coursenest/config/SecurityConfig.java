@@ -66,6 +66,9 @@ public class SecurityConfig {
                                 "/v3/api-docs/**",
                                 "/swagger-ui/**",
                                 "/swagger-ui.html",
+                                "/",
+                                "/*.html",
+                                "/assets/**",
                                 "/error"
                         ).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/repositories").hasRole("STUDENT")

@@ -42,3 +42,6 @@ springdoc:
     path: /v3/api-docs
   swagger-ui:
     path: /swagger-ui.html
+
+app:
+  frontend-directory: ${FRONTEND_DIRECTORY:../frontend}

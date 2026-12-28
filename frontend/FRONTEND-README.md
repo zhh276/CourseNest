@@ -33,12 +33,30 @@ frontend/
 
 ## 运行方式
 
-```bash
-cd frontend
-python -m http.server 8765
+### 真实前后端联调（推荐）
+
+前端页面由 Spring Boot 直接托管，页面和 `/api` 接口同源，不需要另起静态服务器、反向代理或配置 CORS。
+
+1. 启动 MySQL，并按后端 README 设置 `DB_PASSWORD` 等环境变量。
+2. 在 `backend` 目录启动 Spring Boot：
+
+```powershell
+.\mvnw.cmd spring-boot:run
 ```
 
-访问 `http://localhost:8765/`。默认 `MOCK = true`，无需后端；演示账号 `lin123`、`chen456`、`zhou789`、`admin`，密码均为 `12345678`。顶栏动态显示「学生 · 用户名」或「管理员 · 用户名」。
+3. 浏览器访问：
+
+```text
+http://localhost:8080/
+```
+
+4. 联调前将 `assets/js/api.js` 中的 `MOCK` 设置为 `false`。
+
+Spring Boot 会直接读取项目根目录下的 `frontend` 文件夹，修改前端文件后刷新浏览器即可生效。
+
+> 不要使用 `python -m http.server 8765` 进行真实前后端联调。该命令只会启动静态文件服务器，无法提供 Spring Boot 后端接口，页面请求 `/api` 时会返回 404。
+
+纯 Mock 演示可使用 `lin123`、`chen456`、`zhou789`、`admin`，密码均为 `12345678`，但该模式不会连接真实数据库或后端接口。
 
 ## 与真实后端对接
 

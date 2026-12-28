@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * AI 问答接口（成员B）。
+ * AI 问答接口。
  *
  * <p>所有接口都带 repositoryId 并先做仓库鉴权；AI 检索严格限定当前仓库，
  * 不跨仓库读取，私密仓库越权统一 404。对话默认个人可见。</p>
