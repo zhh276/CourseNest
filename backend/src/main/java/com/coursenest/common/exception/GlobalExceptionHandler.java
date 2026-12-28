@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @RestControllerAdvice
@@ -65,6 +66,17 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.failure(
                         "VALIDATION_ERROR",
                         exception.getName() + "：请求参数格式不正确"
+                ));
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiResponse<Void>> handleUploadTooLarge(
+            MaxUploadSizeExceededException exception
+    ) {
+        return ResponseEntity.badRequest()
+                .body(ApiResponse.failure(
+                        "UPLOAD_TOO_LARGE",
+                        "上传内容超过大小限制"
                 ));
     }
 

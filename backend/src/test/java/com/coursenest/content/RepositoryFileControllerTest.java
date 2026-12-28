@@ -225,6 +225,150 @@ class RepositoryFileControllerTest {
                 .andExpect(jsonPath("$.data.parseStatus").value("FAILED"));
     }
 
+    @Test
+    @DisplayName("批量上传允许 10 个文件，超过 10 个时整批拒绝")
+    void batchUploadEnforcesTenFileBoundary() throws Exception {
+        MockHttpSession owner = registerAndLogin("owner01");
+        long repositoryId = createRepository(
+                owner,
+                "公开课程",
+                "FILE105",
+                "PUBLIC"
+        );
+
+        var acceptedBatch = multipart(
+                "/api/repositories/{id}/contents/files/batch",
+                repositoryId
+        );
+        for (int index = 0; index < 10; index++) {
+            acceptedBatch.file(new MockMultipartFile(
+                    "files",
+                    "资料-" + index + ".txt",
+                    MediaType.TEXT_PLAIN_VALUE,
+                    new byte[]{1}
+            ));
+        }
+        mockMvc.perform(acceptedBatch.session(owner).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(10)))
+                .andExpect(jsonPath("$.data[0].index").value(0))
+                .andExpect(jsonPath("$.data[0].ok").value(true))
+                .andExpect(jsonPath("$.data[0].data.parseStatus").value("FAILED"));
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM repository_contents "
+                        + "WHERE repository_id = ? AND deleted_at IS NULL",
+                Long.class,
+                repositoryId
+        )).isEqualTo(10);
+
+        var rejectedBatch = multipart(
+                "/api/repositories/{id}/contents/files/batch",
+                repositoryId
+        );
+        for (int index = 0; index < 11; index++) {
+            rejectedBatch.file(new MockMultipartFile(
+                    "files",
+                    "超限-" + index + ".txt",
+                    MediaType.TEXT_PLAIN_VALUE,
+                    new byte[]{1}
+            ));
+        }
+        mockMvc.perform(rejectedBatch.session(owner).with(csrf()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("TOO_MANY_FILES"));
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM repository_contents "
+                        + "WHERE repository_id = ? AND deleted_at IS NULL",
+                Long.class,
+                repositoryId
+        )).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("批量上传中损坏文件解析失败，但不阻塞其他文件")
+    void batchUploadIsolatesSingleFileParseFailure() throws Exception {
+        MockHttpSession owner = registerAndLogin("owner01");
+        long repositoryId = createRepository(
+                owner,
+                "公开课程",
+                "FILE107",
+                "PUBLIC"
+        );
+        byte[] validDocx = createDocx("批量处理", "有效文件仍应解析成功。");
+
+        mockMvc.perform(multipart(
+                        "/api/repositories/{id}/contents/files/batch",
+                        repositoryId
+                )
+                        .file(new MockMultipartFile(
+                                "files",
+                                "损坏.pdf",
+                                MediaType.APPLICATION_PDF_VALUE,
+                                "not-a-pdf".getBytes()
+                        ))
+                        .file(new MockMultipartFile(
+                                "files",
+                                "正常讲义.docx",
+                                MediaType.APPLICATION_OCTET_STREAM_VALUE,
+                                validDocx
+                        ))
+                        .session(owner)
+                        .with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(2)))
+                .andExpect(jsonPath("$.data[0].ok").value(true))
+                .andExpect(jsonPath("$.data[0].data.parseStatus").value("FAILED"))
+                .andExpect(jsonPath("$.data[1].ok").value(true))
+                .andExpect(jsonPath("$.data[1].data.parseStatus").value("SUCCESS"));
+    }
+
+    @Test
+    @DisplayName("单仓库文件总量允许恰好 500MB，超过 1 字节即拒绝")
+    void repositoryStorageLimitUsesExactBoundary() throws Exception {
+        MockHttpSession owner = registerAndLogin("owner01");
+        long repositoryId = createRepository(
+                owner,
+                "容量课程",
+                "FILE106",
+                "PUBLIC"
+        );
+        insertExistingFileUsage(
+                repositoryId,
+                "owner01",
+                RepositoryFileService.MAX_REPOSITORY_SIZE - 1
+        );
+
+        mockMvc.perform(multipart(
+                        "/api/repositories/{id}/contents/files",
+                        repositoryId
+                )
+                        .file(new MockMultipartFile(
+                                "file",
+                                "最后一个字节.txt",
+                                MediaType.TEXT_PLAIN_VALUE,
+                                new byte[]{1}
+                        ))
+                        .session(owner)
+                        .with(csrf()))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(multipart(
+                        "/api/repositories/{id}/contents/files",
+                        repositoryId
+                )
+                        .file(new MockMultipartFile(
+                                "file",
+                                "超出一个字节.txt",
+                                MediaType.TEXT_PLAIN_VALUE,
+                                new byte[]{1}
+                        ))
+                        .session(owner)
+                        .with(csrf()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code")
+                        .value("REPOSITORY_STORAGE_LIMIT_EXCEEDED"));
+    }
+
     private MockHttpSession registerAndLogin(String username) throws Exception {
         mockMvc.perform(post("/api/auth/register")
                         .with(csrf())
@@ -300,6 +444,50 @@ class RepositoryFileControllerTest {
                 .readTree(result.getResponse().getContentAsString())
                 .path("data");
         return data.path("id").asLong();
+    }
+
+    private void insertExistingFileUsage(
+            long repositoryId,
+            String username,
+            long fileSize
+    ) {
+        Long authorId = jdbcTemplate.queryForObject(
+                "SELECT id FROM users WHERE username = ?",
+                Long.class,
+                username
+        );
+        jdbcTemplate.update(
+                """
+                INSERT INTO repository_contents(
+                    repository_id,
+                    author_id,
+                    content_type,
+                    title,
+                    parse_status
+                ) VALUES (?, ?, 'FILE', '容量基准文件', 'SUCCESS')
+                """,
+                repositoryId,
+                authorId
+        );
+        Long contentId = jdbcTemplate.queryForObject(
+                "SELECT MAX(id) FROM repository_contents WHERE repository_id = ?",
+                Long.class,
+                repositoryId
+        );
+        jdbcTemplate.update(
+                """
+                INSERT INTO repository_files(
+                    content_id,
+                    storage_path,
+                    original_name,
+                    mime_type,
+                    file_size
+                ) VALUES (?, 'capacity-baseline.bin', '容量基准文件.txt',
+                          'text/plain', ?)
+                """,
+                contentId,
+                fileSize
+        );
     }
 
     private byte[] createDocx(String heading, String paragraph) throws Exception {

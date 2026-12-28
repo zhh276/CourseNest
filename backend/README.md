@@ -85,6 +85,20 @@ GET  /api/repositories/{id}        查询有权访问的仓库详情
 
 访问他人私密仓库和访问不存在的仓库统一返回 404。
 
+## 文件上传接口
+
+```text
+POST /api/repositories/{repositoryId}/contents/files        上传单个文件
+POST /api/repositories/{repositoryId}/contents/files/batch  批量上传，multipart 字段名为 files
+```
+
+限制：
+
+- 单文件不超过 50MB。
+- 批量上传单次最多 10 个文件，超过时整批返回 `TOO_MANY_FILES`。
+- 单仓库未删除文件总量不超过 500MB，超过时返回 `REPOSITORY_STORAGE_LIMIT_EXCEEDED`。
+- 批量接口逐文件处理并返回 `index`、`ok`、`data`、`message`；单个文件失败不阻塞其他文件。
+
 ## 管理员课程治理接口
 
 ```text

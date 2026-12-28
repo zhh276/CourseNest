@@ -3,6 +3,7 @@ package com.coursenest.content;
 import com.coursenest.auth.security.AuthenticatedUser;
 import com.coursenest.common.api.ApiResponse;
 import com.coursenest.content.dto.ContentResponse;
+import com.coursenest.content.dto.FileUploadResult;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.core.io.FileSystemResource;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 @Tag(name = "仓库文件")
 @RestController
@@ -42,6 +44,21 @@ public class RepositoryFileController {
     ) {
         return ApiResponse.success(
                 fileService.upload(repositoryId, file, currentUser)
+        );
+    }
+
+    @Operation(summary = "批量上传资料文件（单次最多 10 个）")
+    @PostMapping(
+            value = "/files/batch",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE
+    )
+    public ApiResponse<List<FileUploadResult>> uploadBatch(
+            @PathVariable Long repositoryId,
+            @RequestParam("files") List<MultipartFile> files,
+            @AuthenticationPrincipal AuthenticatedUser currentUser
+    ) {
+        return ApiResponse.success(
+                fileService.uploadBatch(repositoryId, files, currentUser)
         );
     }
 

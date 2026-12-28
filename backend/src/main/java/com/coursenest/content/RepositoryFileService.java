@@ -6,6 +6,7 @@ import com.coursenest.audit.AuditService;
 import com.coursenest.auth.security.AuthenticatedUser;
 import com.coursenest.common.exception.ApiException;
 import com.coursenest.content.dto.ContentResponse;
+import com.coursenest.content.dto.FileUploadResult;
 import com.coursenest.content.entity.RepositoryContent;
 import com.coursenest.content.entity.RepositoryFile;
 import com.coursenest.content.mapper.RepositoryContentMapper;
@@ -20,7 +21,9 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -36,6 +39,8 @@ public class RepositoryFileService {
     private static final String TYPE_FILE = "FILE";
     private static final String STATUS_PENDING = "PENDING";
     private static final String STATUS_PARSING = "PARSING";
+    public static final int MAX_FILES_PER_UPLOAD = 10;
+    public static final long MAX_REPOSITORY_SIZE = 500L * 1024 * 1024;
 
     private final RepositoryContentMapper contentMapper;
     private final RepositoryFileMapper fileMapper;
@@ -71,6 +76,66 @@ public class RepositoryFileService {
                 currentUser
         );
         validateFile(file);
+        ensureRepositoryCapacity(repositoryId, file.getSize());
+        return persistUpload(repository, file, currentUser);
+    }
+
+    @Transactional
+    public List<FileUploadResult> uploadBatch(
+            Long repositoryId,
+            List<MultipartFile> files,
+            AuthenticatedUser currentUser
+    ) {
+        CourseRepository repository = accessService.requireContributorForCreate(
+                repositoryId,
+                currentUser
+        );
+        if (files == null || files.isEmpty()) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "EMPTY_FILE",
+                    "请选择要上传的文件"
+            );
+        }
+        if (files.size() > MAX_FILES_PER_UPLOAD) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "TOO_MANY_FILES",
+                    "单次最多上传 10 个文件"
+            );
+        }
+
+        long acceptedSize = files.stream()
+                .filter(Objects::nonNull)
+                .mapToLong(MultipartFile::getSize)
+                .filter(size -> size > 0 && size <= FileStorageService.MAX_FILE_SIZE)
+                .sum();
+        ensureRepositoryCapacity(repositoryId, acceptedSize);
+
+        List<FileUploadResult> results = new ArrayList<>(files.size());
+        for (int index = 0; index < files.size(); index++) {
+            MultipartFile file = files.get(index);
+            try {
+                validateFile(file);
+                results.add(FileUploadResult.success(
+                        index,
+                        persistUpload(repository, file, currentUser)
+                ));
+            } catch (ApiException exception) {
+                results.add(FileUploadResult.failure(
+                        index,
+                        exception.getMessage()
+                ));
+            }
+        }
+        return results;
+    }
+
+    private ContentResponse persistUpload(
+            CourseRepository repository,
+            MultipartFile file,
+            AuthenticatedUser currentUser
+    ) {
         String originalName = Objects.requireNonNullElse(
                 file.getOriginalFilename(),
                 "unnamed"
@@ -248,6 +313,20 @@ public class RepositoryFileService {
                     HttpStatus.BAD_REQUEST,
                     "FILE_TOO_LARGE",
                     "单文件不能超过 50MB"
+            );
+        }
+    }
+
+    private void ensureRepositoryCapacity(
+            Long repositoryId,
+            long additionalSize
+    ) {
+        long usedSize = fileMapper.sumActiveFileSizeByRepositoryId(repositoryId);
+        if (usedSize > MAX_REPOSITORY_SIZE - additionalSize) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "REPOSITORY_STORAGE_LIMIT_EXCEEDED",
+                    "单仓库文件总大小不能超过 500MB"
             );
         }
     }
