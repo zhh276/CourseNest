@@ -1,47 +1,52 @@
-/* 演示数据（供 api.js 使用，页面不直接引用） */
-/* 字段名与枚举值严格对齐 CourseNest 数据字典 v0.1 */
+/* 演示数据（仅供 api.js 的 MOCK 模式使用，页面不直接引用） */
+/* 字段与 dev 后端 DTO 序列化结果保持一致的 camelCase；文案对齐 Figma 高保真原型 */
 window.MOCK = {
-  // 键使用数字 id 的字符串形式，与 users.id 对齐，便于按 id 直接取值
   users: {
-    '1': { id: 1, username: 'lin123', global_role: 'STUDENT', status: 'ACTIVE', displayName: '林同学' },
-    '2': { id: 2, username: 'chen456', global_role: 'STUDENT', status: 'ACTIVE', displayName: '陈同学' },
-    '3': { id: 3, username: 'admin', global_role: 'ADMIN', status: 'ACTIVE', displayName: '管理员' }
+    '1': { id: 1, username: 'lin123', role: 'STUDENT' },
+    '2': { id: 2, username: 'chen456', role: 'STUDENT' },
+    '3': { id: 3, username: 'zhou789', role: 'STUDENT' },
+    '4': { id: 4, username: 'admin', role: 'ADMIN' }
   },
+  passwords: { lin123: '12345678', chen456: '12345678', zhou789: '12345678', admin: '12345678' },
   currentUserId: 1,
 
-  // course_repositories
+  // RepositoryResponse（contentCount / updatedLabel 为 MOCK 展示字段，真实模式回退到 getContents）
   repositories: [
-    { id: 1, owner_id: 1, course_code: 'MATH1001', name: '高等数学（上）期末冲刺', description: '覆盖极限、导数、积分三大章节的课件、真题与笔记，欢迎补充。', visibility: 'PUBLIC', deleted_at: null, active_course_code_key: 'MATH1001', created_at: '2026-09-01 08:00:00', updated_at: '2026-11-28 14:20:00' },
-    { id: 2, owner_id: 2, course_code: 'CS2002', name: '数据结构与算法', description: '树、图、排序专题资料共建，含历年真题与知识点整理。', visibility: 'PUBLIC', deleted_at: null, active_course_code_key: 'CS2002', created_at: '2026-09-05 10:00:00', updated_at: '2026-11-26 09:15:00' },
-    { id: 3, owner_id: 1, course_code: 'ENG3005', name: '大学英语四级备考', description: '听力、阅读、写作模板与高频词汇，持续更新中。', visibility: 'PUBLIC', deleted_at: null, active_course_code_key: 'ENG3005', created_at: '2026-09-10 08:00:00', updated_at: '2026-11-20 16:00:00' },
-    { id: 4, owner_id: 1, course_code: 'MATH1020', name: '我的线性代数私密仓库', description: '个人复习资料，仅自己可见，管理员也无法访问。', visibility: 'PRIVATE', deleted_at: null, active_course_code_key: 'MATH1020', created_at: '2026-10-01 08:00:00', updated_at: '2026-11-30 20:05:00' },
-    { id: 5, owner_id: 1, course_code: 'CS2101', name: '操作系统备考笔记', description: '个人整理，进程、内存、文件系统章节。', visibility: 'PRIVATE', deleted_at: null, active_course_code_key: 'CS2101', created_at: '2026-10-12 08:00:00', updated_at: '2026-11-18 11:30:00' }
+    { id: 1, ownerId: 1, ownerUsername: 'lin123', courseCode: 'CS-101', name: '高等数学课程仓库', description: '极限、导数与积分的课件、笔记与复习问题。', visibility: 'PUBLIC', contentCount: 28, updatedLabel: '更新于 2 小时前', createdAt: '2026-09-01T08:00:00', updatedAt: '2026-12-03T10:32:00' },
+    { id: 2, ownerId: 3, ownerUsername: 'zhou789', courseCode: 'CS-102', name: '线性代数课程仓库', description: '行列式、矩阵与向量空间专题资料共建。', visibility: 'PUBLIC', contentCount: 16, updatedLabel: '2天前', createdAt: '2026-09-05T10:00:00', updatedAt: '2026-12-01T20:28:00' },
+    { id: 3, ownerId: 2, ownerUsername: 'chen456', courseCode: 'CS-103', name: '大学物理课程仓库', description: '力学、电磁学课件与典型题解析。', visibility: 'PUBLIC', contentCount: 21, updatedLabel: '昨天', createdAt: '2026-09-10T08:00:00', updatedAt: '2026-12-02T19:46:00' },
+    { id: 4, ownerId: 1, ownerUsername: 'lin123', courseCode: 'CS-104', name: '我的线性代数私密仓库', description: '个人复习资料，仅自己可见，管理员也无法访问。', visibility: 'PRIVATE', contentCount: 6, updatedLabel: '更新于 2 小时前', createdAt: '2026-10-01T08:00:00', updatedAt: '2026-12-03T10:32:00' },
+    { id: 5, ownerId: 1, ownerUsername: 'lin123', courseCode: 'CS-105', name: '操作系统备考笔记', description: '个人整理，进程、内存、文件系统章节。', visibility: 'PRIVATE', contentCount: 4, updatedLabel: '3天前', createdAt: '2026-10-12T08:00:00', updatedAt: '2026-11-30T11:30:00' }
   ],
 
-  // repository_contents（FILE/NOTE/QUESTION 共用主表）
+  // ContentResponse
   contents: [
-    { id: 1, repository_id: 1, author_id: 1, content_type: 'FILE', title: '高数上册期末真题.pdf', body_text: null, parse_status: 'SUCCESS', deleted_at: null, created_at: '2026-11-28 14:20:00', updated_at: '2026-11-28 14:22:00', pageCount: 12 },
-    { id: 2, repository_id: 1, author_id: 2, content_type: 'FILE', title: '第三章-导数讲义.pptx', body_text: null, parse_status: 'SUCCESS', deleted_at: null, created_at: '2026-11-27 09:15:00', updated_at: '2026-11-27 09:17:00', pageCount: 28 },
-    { id: 3, repository_id: 1, author_id: 1, content_type: 'FILE', title: '积分公式速查.docx', body_text: null, parse_status: 'PARSING', deleted_at: null, created_at: '2026-11-30 20:05:00', updated_at: '2026-11-30 20:06:00', pageCount: 0 },
-    { id: 4, repository_id: 1, author_id: 2, content_type: 'NOTE', title: '洛必达法则使用条件', body_text: '适用于 0/0 与 ∞/∞ 型未定式，需满足可导且分母导数不为零。', parse_status: null, deleted_at: null, created_at: '2026-11-26 16:40:00', updated_at: '2026-11-26 16:40:00' },
-    { id: 5, repository_id: 1, author_id: 1, content_type: 'QUESTION', title: '变上限积分求导疑问', body_text: '变上限积分求导时，上下限都是函数的情况如何处理？', parse_status: null, deleted_at: null, created_at: '2026-11-25 11:30:00', updated_at: '2026-11-25 11:30:00' },
-    { id: 6, repository_id: 2, author_id: 2, content_type: 'FILE', title: '二叉树遍历专题.pdf', body_text: null, parse_status: 'SUCCESS', deleted_at: null, created_at: '2026-11-26 10:00:00', updated_at: '2026-11-26 10:02:00', pageCount: 16 }
+    { id: 1, repositoryId: 1, authorId: 1, authorUsername: 'lin123', contentType: 'FILE', title: '第三章 极限讲义.pdf', bodyText: '当 x 趋近于 0 时，sin x 与 x 是等价无穷小。\n\n可以利用该关系简化极限计算，但需要先确认使用条件。', parseStatus: 'SUCCESS', originalName: '第三章 极限讲义.pdf', fileSize: 2516582, createdAt: '2026-12-03T10:20:00', updatedAt: '2026-12-03T14:30:00' },
+    { id: 2, repositoryId: 1, authorId: 1, authorUsername: 'lin123', contentType: 'NOTE', title: '极限求解方法比较', bodyText: '等价无穷小替换、洛必达法则与泰勒展开的适用场景比较。', parseStatus: null, originalName: null, fileSize: null, createdAt: '2026-12-03T09:35:00', updatedAt: '2026-12-03T09:35:00' },
+    { id: 3, repositoryId: 1, authorId: 1, authorUsername: 'lin123', contentType: 'QUESTION', title: '为什么等价无穷小可以替换？', bodyText: '在乘除运算中为什么能用等价无穷小替换，加减运算为什么不行？', parseStatus: null, originalName: null, fileSize: null, createdAt: '2026-12-02T20:18:00', updatedAt: '2026-12-03T10:20:00' },
+    { id: 4, repositoryId: 1, authorId: 1, authorUsername: 'lin123', contentType: 'FILE', title: '积分公式速查.docx', bodyText: null, parseStatus: 'PARSING', originalName: '积分公式速查.docx', fileSize: 204800, createdAt: '2026-12-03T11:05:00', updatedAt: '2026-12-03T11:06:00' },
+    { id: 5, repositoryId: 1, authorId: 2, authorUsername: 'chen456', contentType: 'FILE', title: '线性代数复习提纲.docx', bodyText: null, parseStatus: 'FAILED', originalName: '线性代数复习提纲.docx', fileSize: 2202009, createdAt: '2026-12-02T18:20:00', updatedAt: '2026-12-02T18:21:00' },
+    { id: 6, repositoryId: 2, authorId: 3, authorUsername: 'zhou789', contentType: 'FILE', title: '行列式专题.pdf', bodyText: null, parseStatus: 'SUCCESS', originalName: '行列式专题.pdf', fileSize: 786432, createdAt: '2026-12-01T20:10:00', updatedAt: '2026-12-01T20:12:00' }
   ],
 
-  // document_chunks（AI 引用来源）
+  // document_chunks
   chunks: [
-    { id: 101, content_id: 1, location_label: '第 3 页', text_content: '洛必达法则适用于 0/0 型与 ∞/∞ 型未定式。' },
-    { id: 102, content_id: 2, location_label: '第 12 页', text_content: '使用洛必达法则前需确认函数可导。' }
+    { id: 101, contentId: 1, locationLabel: '第 18 页', textContent: '当 x 趋近于 0 时，sin x 与 x 是等价无穷小。' },
+    { id: 102, contentId: 1, locationLabel: '第 18 页', textContent: '当两个无穷小量比值的极限为 1 时，可以在乘除运算中使用等价替换。需要注意，加减运算中直接替换可能导致结果错误。' }
   ],
 
-  // learning_record：错题与复盘（数据字典标注为 P1 阶段补充，字段按需求报告 UC-05 推定）
-  // 需求：错题/疑问保存到当前仓库并绑定知识点；错因可留空；可按知识点筛选、标记已复盘、继续练习
-  learning_records: [
-    { id: 1, user_id: 1, repository_id: 1, knowledge_point: '洛必达法则', question: '0/0 型未定式什么时候不能直接洛必达？', reason: '忘记先验证分母导数不为零', reviewed: false, created_at: '2026-11-29 21:10:00' },
-    { id: 2, user_id: 1, repository_id: 1, knowledge_point: '变上限积分', question: '上下限都是函数时求导，为什么要乘以上下限的导数？', reason: '', reviewed: false, created_at: '2026-11-30 15:42:00' },
-    { id: 3, user_id: 1, repository_id: 1, knowledge_point: '洛必达法则', question: '∞/∞ 型能否连续使用洛必达？', reason: '每次使用都要重新验证条件', reviewed: true, created_at: '2026-11-27 19:05:00' },
-    { id: 4, user_id: 1, repository_id: 4, knowledge_point: '矩阵秩', question: '初等行变换为什么不改变矩阵的秩？', reason: '', reviewed: true, created_at: '2026-11-24 10:33:00' }
+  // 错题复盘（后端 learning_record 尚未实现，字段按需求报告 UC-05 推定）
+  learningRecords: [
+    { id: 1, userId: 1, repositoryId: 1, knowledgePoint: '洛必达法则', question: '0/0 型未定式什么时候不能直接洛必达？', reason: '忘记先验证分母导数不为零', reviewed: false, createdAt: '2026-11-29T21:10:00' },
+    { id: 2, userId: 1, repositoryId: 1, knowledgePoint: '变上限积分', question: '上下限都是函数时求导，为什么要乘以上下限的导数？', reason: '', reviewed: false, createdAt: '2026-11-30T15:42:00' },
+    { id: 3, userId: 1, repositoryId: 1, knowledgePoint: '等价无穷小', question: '加减运算中为什么不能直接用等价无穷小替换？', reason: '可能丢失高阶项', reviewed: true, createdAt: '2026-11-27T19:05:00' },
+    { id: 4, userId: 1, repositoryId: 4, knowledgePoint: '矩阵秩', question: '初等行变换为什么不改变矩阵的秩？', reason: '', reviewed: true, createdAt: '2026-11-24T10:33:00' }
   ],
 
-  activeCourseCodes: ['MATH1001', 'CS2002', 'ENG3005', 'MATH1020', 'CS2101']
+  // AiConversationResponse
+  conversations: [
+    { id: 1, repositoryId: 1, userId: 1, title: '极限定义怎么理解', createdAt: '2026-12-03T10:20:00', updatedAt: '2026-12-03T10:32:00' },
+    { id: 2, repositoryId: 1, userId: 1, title: '等价无穷小使用条件', createdAt: '2026-12-02T20:10:00', updatedAt: '2026-12-02T20:28:00' },
+    { id: 3, repositoryId: 3, userId: 1, title: '牛顿第二定律的应用', createdAt: '2026-12-01T19:30:00', updatedAt: '2026-12-01T19:46:00' }
+  ]
 };

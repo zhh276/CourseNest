@@ -3,82 +3,90 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>仓库首页 · AI 辅助校园学习工具</title>
+<title>仓库列表 · CourseNest</title>
 <link rel="stylesheet" href="assets/css/style.css">
 </head>
 <body>
-<div id="topbar"></div>
-
-<main class="container">
+<div id="shell"></div>
+<div class="app-shell">
+<aside id="sidebar" class="sidebar"></aside>
+<main class="main">
+  <div class="breadcrumb"><a href="index.html">首页 / 仓库列表</a></div>
   <div class="page-head">
     <div>
-      <h1 class="page-title">课程仓库</h1>
-      <p class="page-sub">公开仓库对所有登录用户可见；私密仓库仅所有者可访问。</p>
+      <h1 class="page-title" id="page-title">发现公开仓库</h1>
+      <p class="page-sub" id="page-sub">浏览所有登录用户可访问的课程仓库</p>
     </div>
     <button class="btn btn-primary" id="btn-create">+ 创建仓库</button>
   </div>
 
-  <div class="stats" id="stats"></div>
-
   <div class="toolbar">
-    <input class="search" id="search" placeholder="按课程编号或仓库名称搜索公开仓库…">
-    <div class="tabs">
-      <button class="tab active" data-tab="all">全部</button>
-      <button class="tab" data-tab="mine">我的仓库</button>
-    </div>
+    <input class="search" id="search" placeholder="按仓库名称或课程编号搜索">
+    <button class="btn btn-ghost" data-tab="all">发现公开仓库</button>
+    <button class="btn btn-ghost" data-tab="mine">我的仓库</button>
   </div>
 
   <div class="grid" id="repo-grid"></div>
 </main>
+</div>
 
 <script src="assets/js/mock-data.js"></script>
 <script src="assets/js/api.js"></script>
 <script src="assets/js/common.js"></script>
 <script>
 (function () {
-  document.getElementById('topbar').innerHTML = UI.renderTopbar('index.html');
+  UI.renderShell('index.html');
   var grid = document.getElementById('repo-grid');
   var search = document.getElementById('search');
-  var currentTab = 'all';
+  var params = new URLSearchParams(window.location.search);
+  var currentTab = params.get('tab') === 'mine' ? 'mine' : 'all';
   var repos = [];
+  var contentCounts = {};
+
+  function syncTabs() {
+    document.querySelectorAll('[data-tab]').forEach(function (t) {
+      var on = t.getAttribute('data-tab') === currentTab;
+      t.classList.toggle('btn-primary', on);
+      t.classList.toggle('btn-ghost', !on);
+    });
+    document.getElementById('page-title').textContent = currentTab === 'mine' ? '我的仓库' : '发现公开仓库';
+    document.getElementById('page-sub').textContent = currentTab === 'mine'
+      ? '管理你创建或加入的课程仓库，私密仓库仅自己可见'
+      : '浏览所有登录用户可访问的课程仓库';
+  }
 
   API.getCurrentUser().then(function (me) {
     window._me = me;
     return API.getRepos();
-  }).then(function (data) {
-    repos = data;
-    renderStats();
+  }).then(function (res) {
+    repos = res;
+    return Promise.all(repos.map(function (r) {
+      return API.getContents(r.id).then(function (list) { contentCounts[r.id] = list.length; });
+    }));
+  }).then(function () {
+    syncTabs();
     render();
-  });
-
-  function renderStats() {
-    var pub = repos.filter(function (r) { return r.visibility === 'PUBLIC'; }).length;
-    var mine = repos.filter(function (r) { return r.owner_id === window._me.id; }).length;
-    var totalContents = repos.reduce(function (s, r) { return s + r.contentCount; }, 0);
-    document.getElementById('stats').innerHTML =
-      '<div class="stat"><div class="stat-num">' + repos.length + '</div><div class="stat-label">可访问仓库</div></div>' +
-      '<div class="stat"><div class="stat-num">' + pub + '</div><div class="stat-label">公开仓库</div></div>' +
-      '<div class="stat"><div class="stat-num">' + mine + '</div><div class="stat-label">我的仓库</div></div>' +
-      '<div class="stat"><div class="stat-num">' + totalContents + '</div><div class="stat-label">内容总数</div></div>';
-  }
+    if (params.get('create') === '1') { openCreateModal(); }
+  }).catch(function () { UI.goError('not-found'); });
 
   function cardHtml(r) {
+    var count = r.contentCount || contentCounts[r.id] || 0;
     return '<article class="repo-card" data-id="' + r.id + '">' +
-      '<div class="repo-card-top"><span class="repo-name">' + UI.esc(r.name) + '</span>' +
+      '<div class="repo-card-top"><span class="repo-code">' + UI.esc(r.courseCode) + '</span>' +
       UI.visibilityBadge(r.visibility) + '</div>' +
-      '<div><span class="repo-code">' + UI.esc(r.course_code) + '</span></div>' +
+      '<div class="repo-name">' + UI.esc(r.name) + '</div>' +
       '<p class="repo-desc">' + UI.esc(r.description || '') + '</p>' +
-      '<div class="repo-meta"><span>所有者：' + UI.esc(r.ownerName) + '</span>' +
-      '<span>更新：' + r.updated_at + '</span><span>内容：' + r.contentCount + ' 项</span></div>' +
+      '<div class="repo-meta"><span>所有者：' + UI.esc(UI.displayName(r.ownerUsername)) + ' · ' + count + ' 项内容</span>' +
+      '<span>' + UI.esc(r.updatedLabel || ((r.updatedAt || '').slice(0, 10))) + '</span></div>' +
       '</article>';
   }
 
   function render() {
     var kw = search.value.trim().toLowerCase();
     var list = repos.filter(function (r) {
-      if (currentTab === 'mine' && r.owner_id !== window._me.id) { return false; }
-      if (kw && !(r.name.toLowerCase().indexOf(kw) >= 0 || r.course_code.toLowerCase().indexOf(kw) >= 0)) { return false; }
-      return true;
+      if (currentTab === 'all' && r.visibility !== 'PUBLIC') { return false; }
+      if (currentTab === 'mine' && r.ownerId !== window._me.id) { return false; }
+      return !kw || r.name.toLowerCase().indexOf(kw) >= 0 || r.courseCode.toLowerCase().indexOf(kw) >= 0;
     });
     if (!list.length) {
       grid.innerHTML = '<div class="empty" style="grid-column:1/-1"><div class="empty-icon">◇</div><div>没有符合条件的仓库</div></div>';
@@ -88,11 +96,10 @@
   }
 
   search.addEventListener('input', render);
-  document.querySelectorAll('.tab').forEach(function (t) {
+  document.querySelectorAll('[data-tab]').forEach(function (t) {
     t.addEventListener('click', function () {
-      document.querySelectorAll('.tab').forEach(function (x) { x.classList.remove('active'); });
-      t.classList.add('active');
       currentTab = t.getAttribute('data-tab');
+      syncTabs();
       render();
     });
   });
@@ -100,9 +107,61 @@
     var card = e.target.closest('.repo-card');
     if (card) { window.location.href = 'repo-detail.html?id=' + card.getAttribute('data-id'); }
   });
-  document.getElementById('btn-create').addEventListener('click', function () {
-    UI.confirmDialog('功能占位', '创建仓库属于成员 A 的平台与权限范围，本演示聚焦前端页面结构。', '知道了');
-  });
+
+  function openCreateModal() {
+    var mask = document.createElement('div');
+    mask.className = 'modal-mask';
+    mask.innerHTML = '<div class="modal"><h3>创建仓库</h3><p>填写仓库信息并设置可见范围</p>' +
+      '<label class="field-label" for="c-name">仓库名称</label><input class="field-input" id="c-name" maxlength="128" placeholder="请输入仓库名称">' +
+      '<label class="field-label" for="c-code">课程编号</label><div class="field-wrap"><input class="field-input" id="c-code" maxlength="64" placeholder="例如 CS-2026-01"><button class="field-toggle" id="c-check" type="button">显示</button></div>' +
+      '<label class="field-label" for="c-desc">仓库简介</label><input class="field-input" id="c-desc" maxlength="1000" placeholder="请输入仓库简介">' +
+      '<label class="field-label">可见性</label>' +
+      '<label style="display:block;font-size:13px"><input type="radio" name="c-vis" value="PUBLIC" checked> 公开仓库</label>' +
+      '<div class="side-tip" style="margin:4px 0 8px 22px">公开后，所有登录用户均可查看和贡献内容。</div>' +
+      '<label style="display:block;font-size:13px"><input type="radio" name="c-vis" value="PRIVATE"> 私密仓库</label>' +
+      '<div class="side-tip" style="margin:4px 0 0 22px">私密仓库仅所有者可访问，平台管理员及其他用户均不可查看。</div>' +
+      '<div id="c-err" class="auth-err hidden" style="margin-top:12px"></div>' +
+      '<div class="modal-actions"><button class="btn btn-ghost" data-act="cancel">取消</button>' +
+      '<button class="btn btn-primary" data-act="save">创建仓库</button></div></div>';
+    document.body.appendChild(mask);
+
+    document.getElementById('c-check').addEventListener('click', function () {
+      var el = document.getElementById('c-code');
+      var code = el.value.trim();
+      var err = document.getElementById('c-err');
+      if (!code) { err.textContent = '请输入课程编号'; err.classList.remove('hidden'); return; }
+      API.checkCourseCode(code).then(function (r) {
+        err.textContent = r.message;
+        err.classList.toggle('hidden', r.available);
+      });
+    });
+
+    mask.addEventListener('click', function (ev) {
+      var act = ev.target.getAttribute('data-act');
+      if (act === 'cancel') { document.body.removeChild(mask); }
+      if (act === 'save') {
+        var data = {
+          name: document.getElementById('c-name').value.trim(),
+          courseCode: document.getElementById('c-code').value.trim(),
+          description: document.getElementById('c-desc').value.trim(),
+          visibility: mask.querySelector('input[name="c-vis"]:checked').value
+        };
+        var err = document.getElementById('c-err');
+        if (!data.name || !data.courseCode) {
+          err.textContent = '请填写仓库名称与课程编号'; err.classList.remove('hidden'); return;
+        }
+        API.createRepo(data).then(function () {
+          document.body.removeChild(mask);
+          window.location.reload();
+        }).catch(function (err2) {
+          err.textContent = err2.message || '该编号不可用';
+          err.classList.remove('hidden');
+        });
+      }
+    });
+  }
+
+  document.getElementById('btn-create').addEventListener('click', openCreateModal);
 })();
 </script>
 </body>

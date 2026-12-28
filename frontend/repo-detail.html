@@ -3,87 +3,189 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>仓库详情 · AI 辅助校园学习工具</title>
+<title>仓库详情 · CourseNest</title>
 <link rel="stylesheet" href="assets/css/style.css">
 </head>
 <body>
-<div id="topbar"></div>
-
-<main class="container">
-  <div class="breadcrumb"><a href="index.html">仓库首页</a> / 仓库详情</div>
+<div id="shell"></div>
+<div class="app-shell">
+<aside id="sidebar" class="sidebar"></aside>
+<main class="main">
+  <div class="breadcrumb"><a href="index.html">首页 / 仓库列表</a> / 仓库详情</div>
   <div id="detail"></div>
 </main>
+</div>
 
 <script src="assets/js/mock-data.js"></script>
 <script src="assets/js/api.js"></script>
 <script src="assets/js/common.js"></script>
 <script>
 (function () {
-  document.getElementById('topbar').innerHTML = UI.renderTopbar('');
-
-  var id = new URLSearchParams(window.location.search).get('id') || 'r1';
+  UI.renderShell('index.html');
+  var id = new URLSearchParams(window.location.search).get('id') || '1';
+  var tab = 'FILE';
 
   Promise.all([API.getCurrentUser(), API.getRepo(id), API.getContents(id)])
-    .then(function (res) {
-      var me = res[0], repo = res[1], contents = res[2];
-      window._repo = repo;
-      render(repo, contents, me);
-    })
+    .then(function (res) { render(res[1], res[2], res[0]); })
     .catch(function (err) {
-      // 越权与不存在统一按 404 处理：返回报文一致，不确认仓库是否存在
-      UI.goError(err && err.type ? err.type : 'not-found');
+      // 401 需重新登录；404 统一提示“无法访问该仓库”；403 为操作无权限/CSRF 失败
+      if (err && err.type === 'unauthorized') { window.location.href = 'login.html'; return; }
+      UI.goError(err && (err.type === 'forbidden' || err.status === 403) ? 'forbidden' : 'not-found');
     });
 
   function render(repo, contents, me) {
-    var isOwner = repo.owner_id === me.id;
+    var isOwner = repo.ownerId === me.id;
+    var count = repo.contentCount || contents.length;
     var typeName = { FILE: '资料', NOTE: '笔记', QUESTION: '问题' };
-    var rows = contents.length ? contents.map(function (c) {
-      return '<div class="list-item">' +
-        '<span class="file-icon">' + (c.content_type === 'FILE' ? 'FILE' : c.content_type === 'NOTE' ? 'NOTE' : 'Q') + '</span>' +
-        '<div class="item-main"><div class="item-title">' + UI.esc(c.title) + '</div>' +
-        '<div class="item-sub">' + typeName[c.content_type] + ' · ' + UI.esc(c.authorName) + ' · ' + c.created_at +
-        (c.pageCount ? ' · ' + c.pageCount + ' 页' : '') + '</div></div>' +
-        (c.content_type === 'FILE' ? UI.statusBadge(c.parse_status) : '<span class="badge badge-public">已收录</span>') +
-        '</div>';
-    }).join('') : '<div class="empty"><div class="empty-icon">◇</div><div>暂无内容，欢迎上传资料或创建笔记</div></div>';
+
+    var tabs = [
+      { key: 'FILE', label: '资料' },
+      { key: 'NOTE', label: '笔记' },
+      { key: 'QUESTION', label: '问题' },
+      { key: 'AI', label: 'AI问答' }
+    ].map(function (t) {
+      return '<button class="tab' + (tab === t.key ? ' active' : '') + '" data-tab="' + t.key + '">' + t.label + '</button>';
+    }).join('');
+
+    var rows = contents.filter(function (c) { return c.contentType === tab; });
+    var tableHtml = tab === 'AI'
+      ? '<div class="empty"><div class="empty-icon">✦</div><div>进入 AI 问答，只检索当前仓库资料并附带出处</div>' +
+        '<a class="btn btn-primary" href="ai-chat.html?repo=' + repo.id + '">我要提问</a></div>'
+      : (rows.length
+        ? '<table class="data-table"><thead><tr><th>类型</th><th>标题</th><th>作者</th><th>更新时间</th><th>操作</th></tr></thead><tbody>' +
+          rows.map(function (c) {
+            var ext = (c.originalName || c.title || '').split('.').pop().toUpperCase();
+            var typeCell = c.contentType === 'FILE'
+              ? '<span class="file-icon">' + UI.esc(ext.slice(0, 4)) + '</span> ' + typeName[c.contentType]
+              : typeName[c.contentType];
+            var status = c.contentType === 'FILE' ? ' ' + UI.statusBadge(c.parseStatus) : '';
+            var actions = '<div class="row-actions">' +
+              '<a class="btn btn-sm btn-ghost" href="content-detail.html?id=' + c.id + '">查看</a>' +
+              (c.contentType === 'FILE' && c.parseStatus === 'FAILED'
+                ? '<button class="btn btn-sm btn-ghost" data-reparse="' + c.id + '">重试</button>' : '') +
+              '</div>';
+            return '<tr><td>' + typeCell + status + '</td><td>' + UI.esc(c.title) + '</td>' +
+              '<td>' + UI.esc(UI.displayName(c.authorUsername)) + '</td>' +
+              '<td>' + String(c.createdAt || '').slice(0, 16).replace('T', ' ') + '</td>' +
+              '<td>' + actions + '</td></tr>';
+          }).join('') + '</tbody></table>'
+        : '<div class="empty"><div class="empty-icon">◇</div><div>暂无' + typeName[tab] + '，欢迎上传资料或创建笔记</div></div>');
+
+    var notice = repo.visibility === 'PUBLIC'
+      ? '公开仓库上传内容将对所有登录用户可见，请确保资料版权合规。'
+      : '私密仓库仅所有者可访问，平台管理员及其他用户均不可查看。';
+
+    var manageBtn = isOwner
+      ? '<button class="btn btn-ghost" id="btn-switch">管理仓库</button>'
+      : '';
 
     document.getElementById('detail').innerHTML =
       '<div class="page-head"><div>' +
-      '<h1 class="page-title">' + UI.esc(repo.name) + ' ' + UI.visibilityBadge(repo.visibility) + '</h1>' +
-      '<p class="page-sub">课程编号：' + UI.esc(repo.course_code) + ' · 所有者：' + UI.esc(repo.ownerName) + '</p>' +
-      '</div><div style="display:flex;gap:10px">' +
-      '<a class="btn btn-ghost" href="ai-chat.html?repo=' + repo.id + '">进入 AI 问答</a>' +
-      '<a class="btn btn-primary" href="upload.html?repo=' + repo.id + '">上传资料</a>' +
+      '<div class="page-sub" style="margin-bottom:6px">' + UI.esc(repo.courseCode) + ' · 所有者：' + UI.esc(UI.displayName(repo.ownerUsername)) + ' · ' + count + ' 项内容　' + UI.visibilityBadge(repo.visibility) + '</div>' +
+      '<h1 class="page-title">' + UI.esc(repo.name) + '</h1>' +
+      '</div><div style="display:flex;gap:10px;flex-wrap:wrap">' +
+      '<a class="btn btn-ghost" href="upload.html?repo=' + repo.id + '">上传资料</a>' +
+      (repo.visibility === 'PUBLIC' ? '<button class="btn btn-ghost" id="btn-note">创建笔记</button>' : manageBtn) +
+      '<a class="btn btn-primary" href="ai-chat.html?repo=' + repo.id + '">我要提问</a>' +
       '</div></div>' +
 
-      '<div class="card"><h3 class="section-title" style="margin-top:0">仓库信息' +
-      (isOwner ? '<button class="btn btn-sm btn-ghost" id="btn-switch">切换可见性</button>' : '') +
-      '</h3><dl class="info-list">' +
-      '<dt>仓库名称</dt><dd>' + UI.esc(repo.name) + '</dd>' +
-      '<dt>课程编号</dt><dd><span class="repo-code">' + UI.esc(repo.course_code) + '</span></dd>' +
-      '<dt>可见性</dt><dd>' + UI.visibilityBadge(repo.visibility) + '　<span style="color:var(--muted);font-size:12px">' +
-      (repo.visibility === 'PUBLIC' ? '所有登录用户可查看与贡献' : '仅所有者可访问，管理员不可见') + '</span></dd>' +
-      '<dt>最近更新</dt><dd>' + repo.updated_at + '</dd>' +
-      '<dt>内容数量</dt><dd>' + contents.length + ' 项</dd>' +
-      '</dl></div>' +
+      '<div class="notice"><span>ⓘ</span><span>' + notice + '</span></div>' +
+      '<div class="tabs-line" id="tabs">' + tabs + '</div>' +
+      '<div id="content-area">' + tableHtml + '</div>' +
+      (isOwner && repo.visibility === 'PUBLIC'
+        ? '<div style="margin-top:18px;text-align:right"><button class="btn btn-sm btn-ghost" id="btn-switch">切换可见性</button></div>' : '');
 
-      '<div class="card" style="margin-top:18px"><h3 class="section-title" style="margin-top:0">仓库内容</h3>' + rows + '</div>';
+    document.querySelectorAll('#tabs .tab').forEach(function (t) {
+      t.addEventListener('click', function () {
+        tab = t.getAttribute('data-tab');
+        document.querySelectorAll('#tabs .tab').forEach(function (x) { x.classList.remove('active'); });
+        t.classList.add('active');
+        document.getElementById('content-area').innerHTML = tableHtmlFor(repo, contents, tab);
+        bindRows(repo);
+      });
+    });
+    bindRows(repo);
 
-    var btn = document.getElementById('btn-switch');
-    if (btn) {
-      btn.addEventListener('click', function () {
+    var sw = document.getElementById('btn-switch');
+    if (sw) {
+      sw.addEventListener('click', function () {
         var toPrivate = repo.visibility === 'PUBLIC';
         var msg = toPrivate
           ? '由公开改为私密后，其他贡献者将失去访问权，且切换立即生效。确认继续？'
           : '改为公开后，所有登录用户均可查看和贡献本仓库。确认继续？';
         UI.confirmDialog('切换仓库可见性', msg, '确认切换', toPrivate).then(function (ok) {
           if (!ok) { return; }
-          API.switchVisibility(repo.id, toPrivate ? 'PRIVATE' : 'PUBLIC').then(function () {
+          API.updateRepo(repo.id, { visibility: toPrivate ? 'PRIVATE' : 'PUBLIC' }).then(function () {
             window.location.reload();
+          }).catch(function (err2) {
+            if (err2 && err2.type === 'forbidden') { UI.goError('forbidden'); }
+            else { alert(err2.message || '切换失败'); }
           });
         });
       });
     }
+
+    var noteBtn = document.getElementById('btn-note');
+    if (noteBtn) {
+      noteBtn.addEventListener('click', function () {
+        var mask = document.createElement('div');
+        mask.className = 'modal-mask';
+        mask.innerHTML = '<div class="modal"><h3>创建笔记</h3><p>公开仓库内容将对所有登录用户可见，请确保版权合规。</p>' +
+          '<label class="field-label" for="n-title">标题</label><input class="field-input" id="n-title" maxlength="255" placeholder="请输入笔记标题">' +
+          '<label class="field-label" for="n-body">正文</label><textarea class="field-input" id="n-body" rows="5" placeholder="请输入笔记内容"></textarea>' +
+          '<div class="modal-actions"><button class="btn btn-ghost" data-act="cancel">取消</button>' +
+          '<button class="btn btn-primary" data-act="save">创建</button></div></div>';
+        document.body.appendChild(mask);
+        mask.addEventListener('click', function (ev) {
+          var act = ev.target.getAttribute('data-act');
+          if (act === 'cancel') { document.body.removeChild(mask); }
+          if (act === 'save') {
+            var title = document.getElementById('n-title').value.trim();
+            var bodyText = document.getElementById('n-body').value.trim();
+            if (!title) { alert('请输入笔记标题'); return; }
+            API.createContent(repo.id, { contentType: 'NOTE', title: title, bodyText: bodyText })
+              .then(function () { window.location.reload(); })
+              .catch(function (err2) { alert(err2.message || '创建失败'); });
+          }
+        });
+      });
+    }
+  }
+
+  function tableHtmlFor(repo, contents, currentTab) {
+    var typeName = { FILE: '资料', NOTE: '笔记', QUESTION: '问题' };
+    var rows = contents.filter(function (c) { return c.contentType === currentTab; });
+    if (currentTab === 'AI') {
+      return '<div class="empty"><div class="empty-icon">✦</div><div>进入 AI 问答，只检索当前仓库资料并附带出处</div>' +
+        '<a class="btn btn-primary" href="ai-chat.html?repo=' + repo.id + '">我要提问</a></div>';
+    }
+    return rows.length
+      ? '<table class="data-table"><thead><tr><th>类型</th><th>标题</th><th>作者</th><th>更新时间</th><th>操作</th></tr></thead><tbody>' +
+        rows.map(function (c) {
+          var ext = (c.originalName || c.title || '').split('.').pop().toUpperCase();
+          var typeCell = c.contentType === 'FILE'
+            ? '<span class="file-icon">' + UI.esc(ext.slice(0, 4)) + '</span> ' + typeName[c.contentType]
+            : typeName[c.contentType];
+          var status = c.contentType === 'FILE' ? ' ' + UI.statusBadge(c.parseStatus) : '';
+          var actions = '<div class="row-actions">' +
+            '<a class="btn btn-sm btn-ghost" href="content-detail.html?id=' + c.id + '">查看</a>' +
+            (c.contentType === 'FILE' && c.parseStatus === 'FAILED'
+              ? '<button class="btn btn-sm btn-ghost" data-reparse="' + c.id + '">重试</button>' : '') +
+            '</div>';
+          return '<tr><td>' + typeCell + status + '</td><td>' + UI.esc(c.title) + '</td>' +
+            '<td>' + UI.esc(UI.displayName(c.authorUsername)) + '</td>' +
+            '<td>' + String(c.createdAt || '').slice(0, 16).replace('T', ' ') + '</td>' +
+            '<td>' + actions + '</td></tr>';
+        }).join('') + '</tbody></table>'
+      : '<div class="empty"><div class="empty-icon">◇</div><div>暂无' + typeName[currentTab] + '，欢迎上传资料或创建笔记</div></div>';
+  }
+
+  function bindRows(repo) {
+    document.querySelectorAll('[data-reparse]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        API.reparseFile(repo.id, b.getAttribute('data-reparse')).then(function () { window.location.reload(); });
+      });
+    });
   }
 })();
 </script>

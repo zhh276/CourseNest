@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>创建学生账号 · CourseNest</title>
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+
+<main class="auth-page">
+  <section class="auth-hero">
+    <div class="hero-logo"><span class="hero-logo-icon">▲</span> CourseNest <small>课程协作学习空间</small></div>
+    <div class="hero-body">
+      <span class="hero-pill">为课程学习而生的 AI 知识仓库</span>
+      <h1 class="hero-title">让课程资料，<br>真正成为学习伙伴。</h1>
+      <p class="hero-desc">汇聚课件、学习笔记与课程讨论，用可追溯的 AI 回答连接每一个知识点。</p>
+      <div class="hero-points">课程仓库 · 协作笔记 · 引用溯源</div>
+      <div class="hero-feature"><strong>AI 回答附带文件名、上传者与原文位置</strong><br>待解析 → 解析中 → 解析完成　↘ 解析失败</div>
+    </div>
+    <div class="hero-stat">
+      <div class="hero-stat-label"><span>我的课程学习空间</span><span>已同步</span></div>
+      <div class="hero-stat-num">12 个公开仓库 · 34 篇笔记 · 18 次 AI 问答</div>
+      <div class="hero-stat-tip">公开仓库 · 私密仓库</div>
+    </div>
+    <div class="hero-foot">CourseNest　课程仓库 · v0.1</div>
+  </section>
+
+  <section class="auth-panel">
+    <div class="auth-card">
+      <div class="auth-kicker">COURSENEST ACCOUNT</div>
+      <h2 class="auth-title">创建学生账号</h2>
+      <p class="auth-subtitle">注册后默认为学生角色，可创建和管理自己的课程仓库。</p>
+
+      <div id="err" class="auth-err hidden"></div>
+
+      <form id="form" novalidate>
+        <label class="field-label" for="username">用户名</label>
+        <div class="field-wrap">
+          <input class="field-input" id="username" name="username" autocomplete="username" placeholder="student_lin" maxlength="15">
+          <button class="field-toggle" type="button" data-toggle="username">显示</button>
+        </div>
+
+        <label class="field-label" for="password">密码</label>
+        <div class="field-wrap">
+          <input class="field-input" id="password" name="password" type="password" autocomplete="new-password" placeholder="请输入密码" maxlength="64">
+          <button class="field-toggle" type="button" data-toggle="password">显示</button>
+        </div>
+
+        <label class="field-label" for="confirmPassword">确认密码</label>
+        <div class="field-wrap">
+          <input class="field-input" id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" placeholder="请再次输入密码" maxlength="64">
+          <button class="field-toggle" type="button" data-toggle="confirmPassword">显示</button>
+        </div>
+
+        <div class="auth-hint">普通注册账号默认创建为学生角色</div>
+        <button class="btn btn-primary auth-submit" id="submit" type="submit">注册</button>
+      </form>
+
+      <div class="auth-card-foot">已有账号？<a href="login.html">返回登录</a></div>
+    </div>
+  </section>
+</main>
+
+<script src="assets/js/mock-data.js"></script>
+<script src="assets/js/api.js"></script>
+<script src="assets/js/common.js"></script>
+<script>
+(function () {
+  var err = document.getElementById('err');
+  var form = document.getElementById('form');
+  var submit = document.getElementById('submit');
+
+  document.querySelectorAll('.field-toggle').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var input = document.getElementById(b.getAttribute('data-toggle'));
+      var show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      b.textContent = show ? '隐藏' : '显示';
+    });
+  });
+
+  function fail(msg) {
+    err.textContent = msg;
+    err.classList.remove('hidden');
+    submit.disabled = false;
+    submit.textContent = '注册';
+  }
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var username = document.getElementById('username').value.trim();
+    var password = document.getElementById('password').value;
+    var confirmPassword = document.getElementById('confirmPassword').value;
+    err.classList.add('hidden');
+
+    if (username.length < 3 || username.length > 15) {
+      return fail('用户名长度必须为 3 到 15 个字符');
+    }
+    if (password.length < 8 || password.length > 64) {
+      return fail('密码长度必须为 8 到 64 个字符');
+    }
+    if (password !== confirmPassword) {
+      return fail('两次输入的密码不一致');
+    }
+
+    submit.disabled = true;
+    submit.textContent = '注册中…';
+    API.register(username, password, confirmPassword).then(function () {
+      window.location.href = 'index.html';
+    }).catch(function (e2) {
+      fail(e2 && e2.message ? e2.message : '注册失败，请重试');
+    });
+  });
+})();
+</script>
+</body>
+</html>
