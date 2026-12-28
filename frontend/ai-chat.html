@@ -3,63 +3,90 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI 问答 · AI 辅助校园学习工具</title>
+<title>AI问答 · CourseNest</title>
 <link rel="stylesheet" href="assets/css/style.css">
 </head>
 <body>
-<div id="topbar"></div>
-
-<main class="container">
-  <div class="breadcrumb"><a href="index.html">仓库首页</a> / AI 问答</div>
+<div id="shell"></div>
+<div class="app-shell">
+<aside id="sidebar" class="sidebar"></aside>
+<main class="main">
+  <div class="breadcrumb"><a href="index.html">首页 / 仓库列表</a> / AI问答</div>
   <div class="page-head"><div>
-    <h1 class="page-title">课程内 AI 问答</h1>
-    <p class="page-sub" id="repo-name">仅检索当前仓库资料，回答必须带出处</p>
+    <h1 class="page-title">AI问答</h1>
+    <p class="page-sub" id="repo-name">当前仓库：加载中…</p>
+  </div><div>
+    <a class="btn btn-ghost" href="conversations.html">个人对话记录</a>
   </div></div>
 
-  <div class="chat-layout">
-    <div class="chat-box">
-      <div class="chat-messages" id="messages">
+  <div class="chat-shell">
+    <div class="chat-history">
+      <h4>对话记录</h4>
+      <div id="conv-list"><div class="side-tip">加载中…</div></div>
+      <div class="side-tip" style="margin-top:14px">AI 问答 - 今天</div>
+    </div>
+
+    <div class="chat-box" style="min-height:580px">
+      <div class="chat-messages" id="messages" style="max-height:480px">
         <div class="msg ai"><div><div class="msg-label">AI 助手</div>
           <div class="msg-bubble">你好！我可以基于当前仓库的资料回答问题，并给出原文出处。请问你想了解什么？</div>
         </div></div>
       </div>
       <div class="chat-input">
-        <input id="question" placeholder="输入你的问题，例如：洛必达法则的使用条件是什么？">
+        <input id="question" placeholder="请输入关于当前仓库的问题…">
         <button class="btn btn-primary" id="btn-send">发送</button>
       </div>
-    </div>
-
-    <div>
-      <div class="side-card"><h4>当前仓库</h4><div class="side-tip" id="repo-info">加载中…</div></div>
-      <div class="side-card"><h4>回答规则</h4><div class="side-tip">
-        1. 只使用当前仓库可见资料<br>
-        2. 回答附文件名、上传者、页码<br>
-        3. 资料未覆盖时明确提示<br>
-        4. 对话默认仅本人可见
-      </div></div>
-      <div class="side-card"><h4>试试这些问题</h4><div class="side-tip">
-        <a href="#" class="preset">洛必达法则的使用条件？</a><br>
-        <a href="#" class="preset">资料未涉及的问题</a><br>
-        <a href="#" class="preset">模拟超时</a>
-      </div></div>
+      <div class="pager" style="padding:0 14px 12px;margin:0">
+        <span>&lt;　1　2　3　...　8　&gt;</span>
+      </div>
     </div>
   </div>
 </main>
+</div>
 
 <script src="assets/js/mock-data.js"></script>
 <script src="assets/js/api.js"></script>
 <script src="assets/js/common.js"></script>
 <script>
 (function () {
-  document.getElementById('topbar').innerHTML = UI.renderTopbar('ai-chat.html');
-  var id = new URLSearchParams(window.location.search).get('repo') || 'r1';
+  UI.renderShell('conversations.html');
+  var params = new URLSearchParams(window.location.search);
+  var id = params.get('repo') || '1';
+  var wantedConversation = params.get('conversation');
   var messages = document.getElementById('messages');
   var input = document.getElementById('question');
+  var convList = document.getElementById('conv-list');
+  var conversationId = null;
 
   API.getRepo(id).then(function (repo) {
-    document.getElementById('repo-name').textContent = '当前仓库：' + repo.name + '（' + (repo.visibility === 'PUBLIC' ? '公开' : '私密') + '） · 仅检索本仓库资料';
-    document.getElementById('repo-info').innerHTML = UI.esc(repo.name) + '<br><span class="repo-code">' + UI.esc(repo.course_code) + '</span>';
-  }).catch(function () { UI.goError('forbidden'); });
+    document.getElementById('repo-name').textContent =
+      '当前仓库：' + repo.courseCode + '　' + repo.name + ' · 仅检索本仓库资料';
+    return API.getConversations(id);
+  }).then(function (list) {
+    var picked = wantedConversation && list
+      ? list.find(function (c) { return String(c.id) === String(wantedConversation); })
+      : null;
+    if (picked) { conversationId = picked.id; }
+    else if (list && list.length) { conversationId = list[0].id; }
+    else { return API.createConversation(id, 'AI 问答 - 今天').then(function (c) { conversationId = c.id; }); }
+    return API.getMessages(id, conversationId).then(function (history) {
+      if (!history || !history.length) { return; }
+      messages.innerHTML = '';
+      history.forEach(function (m) {
+        appendMsg(m.role === 'USER' || m.role === 'user' ? 'user' : 'ai', UI.esc(m.content || ''));
+      });
+    });
+  }).then(function () {
+    return API.getConversations(id).then(renderConversations);
+  }).catch(function () { UI.goError('not-found'); });
+
+  function renderConversations(list) {
+    if (!list || !list.length) { convList.innerHTML = '<div class="side-tip">暂无对话</div>'; return; }
+    convList.innerHTML = list.map(function (c) {
+      return '<a href="ai-chat.html?repo=' + id + '&conversation=' + c.id + '"' +
+        (String(c.id) === String(conversationId) ? ' class="active"' : '') + '>' + UI.esc(c.title || '课程答疑') + '</a>';
+    }).join('');
+  }
 
   function appendMsg(role, html) {
     var div = document.createElement('div');
@@ -67,6 +94,17 @@
     div.innerHTML = '<div><div class="msg-label">' + (role === 'user' ? '我' : 'AI 助手') + '</div><div class="msg-bubble">' + html + '</div></div>';
     messages.appendChild(div);
     messages.scrollTop = messages.scrollHeight;
+  }
+
+  function citationHtml(c) {
+    var chunk = window.MOCK && window.MOCK.chunks
+      ? window.MOCK.chunks.find(function (x) { return x.id === c.chunkId; }) : null;
+    var link = chunk
+      ? '<a href="content-detail.html?id=' + chunk.contentId + '">查看原文 →</a>'
+      : '<span>查看原文 →</span>';
+    return '<div class="citation-card"><div class="cite-head"><span>来源 1</span>' + link + '</div>' +
+      '<div class="cite-meta">' + UI.esc(c.fileName) + '　' + UI.esc(c.uploader) + ' · ' + UI.esc(c.position) + '</div>' +
+      '<div class="cite-quote">“' + UI.esc(c.quote || '') + '”</div></div>';
   }
 
   function ask(q) {
@@ -79,35 +117,31 @@
     messages.appendChild(loading);
     messages.scrollTop = messages.scrollHeight;
 
-    API.askAI(q, id).then(function (res) {
-      messages.removeChild(loading);
-      var html = UI.esc(res.answer);
-      if (res.citations && res.citations.length) {
-        html += '<div class="citation"><strong>出处：</strong>' + res.citations.map(function (c) {
-          return UI.esc(c.file) + '（' + UI.esc(c.uploader) + '，' + UI.esc(c.location) + '）';
-        }).join('<br>') + '</div>';
-      }
-      if (!res.covered) {
-        html += '<div style="margin-top:8px"><a href="error.html?type=uncovered">了解详情</a></div>';
-      }
-      appendMsg('ai', html);
-    }).catch(function (err) {
-      messages.removeChild(loading);
-      appendMsg('ai', UI.esc(err.message || '服务异常') + ' <a href="error.html?type=' + (err.type || 'timeout') + '">查看处理方式</a>');
-    });
+    var ensureConversation = conversationId
+      ? Promise.resolve(conversationId)
+      : API.createConversation(id, 'AI 问答 - 今天').then(function (c) { conversationId = c.id; return c.id; });
+
+    ensureConversation.then(function (cid) { return API.askAI(id, cid, q); })
+      .then(function (res) {
+        messages.removeChild(loading);
+        var html = UI.esc(res.answer).replace(/\n+/g, '<br>');
+        if (res.citations && res.citations.length) {
+          html += citationHtml(res.citations[0]);
+        }
+        if (!res.covered) {
+          html += '<div style="margin-top:8px"><a href="error.html?type=uncovered">了解详情</a></div>';
+        }
+        appendMsg('ai', html);
+      }).catch(function (err) {
+        messages.removeChild(loading);
+        appendMsg('ai', UI.esc(err.message || '服务异常') + ' <a href="error.html?type=' +
+          (err.type === 'timeout' ? 'timeout' : 'uncovered') + '">查看处理方式</a>');
+      });
   }
 
   document.getElementById('btn-send').addEventListener('click', function () { ask(input.value); });
   input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { ask(input.value); } });
-  // 从错题复盘页“继续练习”跳转而来时，预填问题
-  var fromMistake = new URLSearchParams(window.location.search).get('q');
-  if (fromMistake) { input.value = fromMistake; }
-  document.querySelectorAll('.preset').forEach(function (a) {
-    a.addEventListener('click', function (e) {
-      e.preventDefault();
-      ask(a.textContent.trim());
-    });
-  });
+  if (params.get('q')) { input.value = params.get('q'); }
 })();
 </script>
 </body>

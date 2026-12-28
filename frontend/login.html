@@ -3,45 +3,57 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>登录 / 注册 · AI 辅助校园学习工具</title>
+<title>登录 · CourseNest</title>
 <link rel="stylesheet" href="assets/css/style.css">
 </head>
 <body>
 
 <main class="auth-page">
-  <div class="auth-card">
-    <div class="auth-brand"><span class="logo-icon">AI</span> 校园学习工具</div>
-    <p class="auth-sub">课程仓库协作平台</p>
-
-    <div class="tabs auth-tabs">
-      <button class="tab active" data-mode="login">登录</button>
-      <button class="tab" data-mode="register">注册</button>
+  <section class="auth-hero">
+    <div class="hero-logo"><span class="hero-logo-icon">▲</span> CourseNest <small>课程协作学习空间</small></div>
+    <div class="hero-body">
+      <span class="hero-pill">为课程学习而生的 AI 知识仓库</span>
+      <h1 class="hero-title">让课程资料，<br>真正成为学习伙伴。</h1>
+      <p class="hero-desc">汇聚课件、学习笔记与课程讨论，用可追溯的 AI 回答连接每一个知识点。</p>
+      <div class="hero-points">课程仓库 · 协作笔记 · 引用溯源</div>
+      <div class="hero-feature"><strong>AI 回答附带文件名、上传者与原文位置</strong><br>待解析 → 解析中 → 解析完成　↘ 解析失败</div>
     </div>
-
-    <div id="err" class="auth-err hidden"></div>
-
-    <form id="form" novalidate>
-      <label class="field-label" for="username">用户名</label>
-      <input class="field-input" id="username" name="username" autocomplete="username" placeholder="请输入用户名" maxlength="15">
-
-      <label class="field-label" for="password">密码</label>
-      <input class="field-input" id="password" name="password" type="password" autocomplete="current-password" placeholder="请输入密码">
-
-      <div id="display-wrap" class="hidden">
-        <label class="field-label" for="displayName">显示名称（选填）</label>
-        <input class="field-input" id="displayName" name="displayName" placeholder="例如：林同学" maxlength="15">
-      </div>
-
-      <button class="btn btn-primary auth-submit" id="submit" type="submit">登录</button>
-    </form>
-
-    <div class="auth-hint" id="hint">
-      演示账号：<code>lin123</code>（林同学）、<code>chen456</code>（陈同学）、<code>admin</code>（管理员），密码任意填写。
+    <div class="hero-stat">
+      <div class="hero-stat-label"><span>我的课程学习空间</span><span>已同步</span></div>
+      <div class="hero-stat-num">12 个公开仓库 · 34 篇笔记 · 18 次 AI 问答</div>
+      <div class="hero-stat-tip">公开仓库 · 私密仓库</div>
     </div>
-    <div class="auth-hint hidden" id="hint2">
-      注册后自动登录。用户名为全局唯一，长度不超过 15 个字符。
+    <div class="hero-foot">CourseNest　课程仓库 · v0.1</div>
+  </section>
+
+  <section class="auth-panel">
+    <div class="auth-card">
+      <div class="auth-kicker">COURSENEST ACCOUNT</div>
+      <h2 class="auth-title">欢迎回来</h2>
+      <p class="auth-subtitle">登录你的账号，继续课程学习与知识共创。</p>
+
+      <div id="err" class="auth-err hidden">账号或密码错误，请重新输入</div>
+
+      <form id="form" novalidate>
+        <label class="field-label" for="username">用户名</label>
+        <div class="field-wrap">
+          <input class="field-input" id="username" name="username" autocomplete="username" placeholder="student_lin" maxlength="15" value="student_lin">
+          <button class="field-toggle" type="button" data-toggle="username">显示</button>
+        </div>
+
+        <label class="field-label" for="password">密码</label>
+        <div class="field-wrap">
+          <input class="field-input" id="password" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" value="12345678" maxlength="64">
+          <button class="field-toggle" type="button" data-toggle="password">显示</button>
+        </div>
+
+        <button class="btn btn-primary auth-submit" id="submit" type="submit">登录</button>
+      </form>
+
+      <div class="auth-card-foot">还没有账号？<a href="register.html">立即注册</a></div>
+      <div class="auth-hint">演示账号：<code>lin123</code>、<code>chen456</code>、<code>zhou789</code>、<code>admin</code>，密码 <code>12345678</code></div>
     </div>
-  </div>
+  </section>
 </main>
 
 <script src="assets/js/mock-data.js"></script>
@@ -49,25 +61,17 @@
 <script src="assets/js/common.js"></script>
 <script>
 (function () {
-  var mode = 'login';
   var err = document.getElementById('err');
   var form = document.getElementById('form');
-  var wrap = document.getElementById('display-wrap');
   var submit = document.getElementById('submit');
-  var hint = document.getElementById('hint');
-  var hint2 = document.getElementById('hint2');
+  var AUTH_FAIL = '账号或密码错误，请重新输入';
 
-  document.querySelectorAll('.auth-tabs .tab').forEach(function (t) {
-    t.addEventListener('click', function () {
-      document.querySelectorAll('.auth-tabs .tab').forEach(function (x) { x.classList.remove('active'); });
-      t.classList.add('active');
-      mode = t.getAttribute('data-mode');
-      wrap.classList.toggle('hidden', mode !== 'register');
-      hint.classList.toggle('hidden', mode === 'register');
-      hint2.classList.toggle('hidden', mode !== 'register');
-      submit.textContent = mode === 'login' ? '登录' : '注册并登录';
-      err.classList.add('hidden');
-      form.reset();
+  document.querySelectorAll('.field-toggle').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var input = document.getElementById(b.getAttribute('data-toggle'));
+      var show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      b.textContent = show ? '隐藏' : '显示';
     });
   });
 
@@ -75,27 +79,21 @@
     e.preventDefault();
     var username = document.getElementById('username').value.trim();
     var password = document.getElementById('password').value;
-    var displayName = document.getElementById('displayName').value.trim();
     err.classList.add('hidden');
     if (!username || !password) {
-      err.textContent = '请填写用户名和密码';
+      err.textContent = AUTH_FAIL;
       err.classList.remove('hidden');
       return;
     }
     submit.disabled = true;
-    submit.textContent = '处理中…';
-
-    var task = mode === 'login'
-      ? API.login(username, password)
-      : API.register(username, password, displayName);
-
-    task.then(function () {
+    submit.textContent = '登录中…';
+    API.login(username, password).then(function () {
       window.location.href = 'index.html';
     }).catch(function (e2) {
-      err.textContent = e2 && e2.message ? e2.message : '操作失败，请重试';
+      err.textContent = (e2 && e2.type === 'auth-failed') ? AUTH_FAIL : ((e2 && e2.message) || AUTH_FAIL);
       err.classList.remove('hidden');
       submit.disabled = false;
-      submit.textContent = mode === 'login' ? '登录' : '注册并登录';
+      submit.textContent = '登录';
     });
   });
 })();

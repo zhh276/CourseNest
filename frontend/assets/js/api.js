@@ -1,239 +1,358 @@
-/* 预留接口层：页面只调用本模块，不直接引用 mock 数据 */
-/* 接口路径对齐 CourseNest 后端；后端未完成的接口在 MOCK 模式下用演示数据模拟 */
+/* CourseNest 前端接口层：对齐 dev 后端真实 API */
+/* 页面只调用本模块；MOCK=true 用演示数据，MOCK=false 调真实后端，返回结构完全一致 */
 (function () {
   'use strict';
 
   var API_BASE = '/api';
-  // true = 使用演示数据（当前默认，保证无后端也能演示）
-  // false = 调用真实后端；后端启动后改为 false 即可联调
   var MOCK = true;
-
   var DB = window.MOCK;
 
-  function delay(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
-
-  function userDisplay(id) {
-    var u = DB.users[id];
-    return u ? u.displayName : '未知用户';
-  }
-
+  function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function now() { return new Date().toISOString().slice(0, 19); }
 
-  // GET /api/auth/me
+  /* ---------- 真实后端请求 ---------- */
+  function request(path, options) {
+    options = options || {};
+    return fetch(API_BASE + path, Object.assign({ credentials: 'same-origin' }, options))
+      .then(function (r) {
+        return r.text().then(function (text) {
+          var body = null;
+          try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
+          if (r.status === 401) { throw { type: 'unauthorized', status: 401, message: '请先登录' }; }
+          // 对齐 doc/permissions.md v1.1：不可读取/不存在统一 404；可读但不可操作或 CSRF 失败返回 403
+          if (r.status === 404) {
+            throw { type: 'not-found', status: 404, message: '无法访问该仓库，或你无权访问' };
+          }
+          if (r.status === 403) {
+            throw { type: 'forbidden', status: 403, message: '无权执行该操作或会话校验失败，请刷新后重试' };
+          }
+          if (!r.ok) {
+            throw { type: 'error', status: r.status, message: (body && body.message) || '操作失败' };
+          }
+          if (body && body.code && body.code !== 'OK') {
+            throw { type: 'error', message: body.message || '操作失败' };
+          }
+          return body ? body.data : null;
+        });
+      });
+  }
+
+  function csrf() {
+    return request('/auth/csrf').then(function (d) {
+      return { headerName: d.headerName || 'X-CSRF-TOKEN', token: d.token };
+    });
+  }
+
+  function mutate(method, path, body, isForm) {
+    return csrf().then(function (c) {
+      var headers = {};
+      headers[c.headerName] = c.token;
+      var opts = { method: method, headers: headers };
+      if (body !== undefined) {
+        if (isForm) { opts.body = body; }
+        else { headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+      }
+      return request(path, opts);
+    });
+  }
+
+  /* ---------- 认证 ---------- */
   function getCurrentUser() {
-    if (!MOCK) {
-      return fetch(API_BASE + '/auth/me', { credentials: 'same-origin' }).then(function (r) {
-        if (!r.ok) { throw { type: 'unauthorized', message: '请先登录' }; }
-        return r.json();
-      });
-    }
-    return delay(80).then(function () {
+    if (!MOCK) { return request('/auth/me'); }
+    return delay(60).then(function () {
       var u = DB.users[DB.currentUserId];
-      return { id: u.id, username: u.username, global_role: u.global_role, displayName: u.displayName };
+      return { id: u.id, username: u.username, role: u.role };
     });
   }
 
-  // POST /api/auth/login（后端已实现；mock 模式按用户名切换到对应演示用户）
   function login(username, password) {
-    if (!MOCK) {
-      return fetch(API_BASE + '/auth/csrf', { credentials: 'same-origin' })
-        .then(function (r) { return r.json(); })
-        .then(function (csrf) {
-          return fetch(API_BASE + '/auth/login', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf.token || csrf.csrfToken || '' },
-            body: JSON.stringify({ username: username, password: password })
-          });
-        })
-        .then(function (r) {
-          if (!r.ok) { throw { type: 'auth-failed', message: '用户名或密码错误' }; }
-          return r.json();
-        });
-    }
-    return delay(120).then(function () {
-      var found = null;
-      Object.keys(DB.users).forEach(function (k) {
-        if (DB.users[k].username === username) { found = DB.users[k]; }
-      });
-      if (!found || !password) { throw { type: 'auth-failed', message: '用户名或密码错误' }; }
+    if (!MOCK) { return mutate('POST', '/auth/login', { username: username, password: password }); }
+    return delay(100).then(function () {
+      if (DB.passwords[username] !== password) {
+        throw { type: 'auth-failed', message: '账号或密码错误，请重新输入' };
+      }
+      var found = Object.keys(DB.users).map(function (k) { return DB.users[k]; })
+        .find(function (u) { return u.username === username; });
       DB.currentUserId = found.id;
-      return { id: found.id, username: found.username, global_role: found.global_role, displayName: found.displayName };
+      return { id: found.id, username: found.username, role: found.role };
     });
   }
 
-  // POST /api/auth/register（后端已实现；mock 模式仅演示，新增一个学生用户）
-  function register(username, password, displayName) {
+  function register(username, password, confirmPassword) {
     if (!MOCK) {
-      return fetch(API_BASE + '/auth/csrf', { credentials: 'same-origin' })
-        .then(function (r) { return r.json(); })
-        .then(function (csrf) {
-          return fetch(API_BASE + '/auth/register', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf.token || csrf.csrfToken || '' },
-            body: JSON.stringify({ username: username, password: password, displayName: displayName })
-          });
-        })
-        .then(function (r) {
-          if (!r.ok) { return r.json().then(function (e) { throw { type: 'register-failed', message: e.message || '注册失败' }; }); }
-          return r.json();
-        });
+      return mutate('POST', '/auth/register', {
+        username: username, password: password, confirmPassword: confirmPassword
+      });
     }
-    return delay(120).then(function () {
+    return delay(100).then(function () {
       var exists = Object.keys(DB.users).some(function (k) { return DB.users[k].username === username; });
       if (exists) { throw { type: 'register-failed', message: '用户名已存在' }; }
       var newId = Math.max.apply(null, Object.keys(DB.users).map(Number)) + 1;
-      DB.users[String(newId)] = {
-        id: newId, username: username, global_role: 'STUDENT', status: 'ACTIVE',
-        displayName: displayName || username
-      };
+      DB.users[String(newId)] = { id: newId, username: username, role: 'STUDENT' };
+      DB.passwords[username] = password;
       DB.currentUserId = newId;
-      return { id: newId, username: username, global_role: 'STUDENT', displayName: displayName || username };
+      return { id: newId, username: username, role: 'STUDENT' };
     });
   }
 
-  // POST /api/auth/logout（后端已实现）
   function logout() {
-    if (!MOCK) {
-      return fetch(API_BASE + '/auth/logout', { method: 'POST', credentials: 'same-origin' })
-        .then(function () { return { ok: true }; });
-    }
-    return delay(60).then(function () { return { ok: true }; });
+    if (!MOCK) { return mutate('POST', '/auth/logout'); }
+    return delay(50).then(function () { return null; });
   }
 
-  // GET /api/repositories?keyword=
+  /* ---------- 课程仓库 ---------- */
+  function visibleRepos(me) {
+    return DB.repositories.filter(function (r) {
+      return r.visibility === 'PUBLIC' || r.ownerId === me.id;
+    });
+  }
+
   function getRepos(keyword) {
     if (!MOCK) {
       var q = keyword ? '?keyword=' + encodeURIComponent(keyword) : '';
-      return fetch(API_BASE + '/repositories' + q, { credentials: 'same-origin' }).then(function (r) {
-        if (!r.ok) { throw { type: 'error', message: '加载失败' }; }
-        return r.json();
-      });
+      return request('/repositories' + q);
     }
-    return delay(120).then(function () {
+    return delay(100).then(function () {
       var me = DB.users[DB.currentUserId];
       var kw = (keyword || '').trim().toLowerCase();
-      return DB.repositories.filter(function (r) {
-        if (r.deleted_at) { return false; }
-        var visible = r.visibility === 'PUBLIC' || r.owner_id === me.id;
-        if (!visible) { return false; }
-        if (kw && !(r.name.toLowerCase().indexOf(kw) >= 0 || r.course_code.toLowerCase().indexOf(kw) >= 0)) { return false; }
-        return true;
-      }).map(function (r) {
-        var o = clone(r);
-        o.ownerName = userDisplay(r.owner_id);
-        o.contentCount = DB.contents.filter(function (c) { return c.repository_id === r.id && !c.deleted_at; }).length;
-        return o;
-      });
+      return visibleRepos(me).filter(function (r) {
+        return !kw || r.name.toLowerCase().indexOf(kw) >= 0 || r.courseCode.toLowerCase().indexOf(kw) >= 0;
+      }).map(clone);
     });
   }
 
-  // GET /api/repositories/{id}；越权与不存在统一 404，报文一致
   function getRepo(id) {
+    if (!MOCK) { return request('/repositories/' + encodeURIComponent(id)); }
+    return delay(80).then(function () {
+      var me = DB.users[DB.currentUserId];
+      var r = visibleRepos(me).find(function (x) { return String(x.id) === String(id); });
+      if (!r) { throw { type: 'not-found', status: 404, message: '无法访问该仓库，或你无权访问' }; }
+      return clone(r);
+    });
+  }
+
+  function createRepo(data) {
+    if (!MOCK) { return mutate('POST', '/repositories', data); }
+    return delay(100).then(function () {
+      var me = DB.users[DB.currentUserId];
+      if (DB.repositories.some(function (r) { return r.courseCode === data.courseCode; })) {
+        throw { type: 'duplicate', message: '该编号不可用' };
+      }
+      var id = Math.max.apply(null, [0].concat(DB.repositories.map(function (r) { return r.id; }))) + 1;
+      var rec = {
+        id: id, ownerId: me.id, ownerUsername: me.username, courseCode: data.courseCode,
+        name: data.name, description: data.description || '', visibility: data.visibility || 'PUBLIC',
+        createdAt: now(), updatedAt: now()
+      };
+      DB.repositories.push(rec);
+      return clone(rec);
+    });
+  }
+
+  function updateRepo(id, data) {
     if (!MOCK) {
-      return fetch(API_BASE + '/repositories/' + encodeURIComponent(id), { credentials: 'same-origin' }).then(function (r) {
-        if (r.status === 404) { throw { type: 'not-found', status: 404, message: '无法访问该仓库，或该仓库不存在' }; }
-        if (!r.ok) { throw { type: 'error', message: '加载失败' }; }
-        return r.json();
+      // UpdateRepositoryRequest 要求 name 与 visibility 均非空，先合并当前仓库字段
+      return getRepo(id).then(function (current) {
+        var payload = {
+          name: data.name !== undefined ? data.name : current.name,
+          description: data.description !== undefined ? data.description : (current.description || ''),
+          visibility: data.visibility !== undefined ? data.visibility : current.visibility
+        };
+        return mutate('PUT', '/repositories/' + encodeURIComponent(id), payload);
       });
     }
     return delay(100).then(function () {
-      var repo = DB.repositories.find(function (r) { return String(r.id) === String(id); });
-      var me = DB.users[DB.currentUserId];
-      // 不存在、已删除、私密且非所有者：统一 404
-      if (!repo || repo.deleted_at || (repo.visibility === 'PRIVATE' && repo.owner_id !== me.id)) {
-        throw { type: 'not-found', status: 404, message: '无法访问该仓库，或该仓库不存在' };
-      }
-      var o = clone(repo);
-      o.ownerName = userDisplay(repo.owner_id);
-      return o;
+      var r = DB.repositories.find(function (x) { return String(x.id) === String(id); });
+      if (!r) { throw { type: 'not-found', message: '无法访问该仓库，或你无权访问' }; }
+      ['name', 'description', 'visibility'].forEach(function (k) {
+        if (data[k] !== undefined) { r[k] = data[k]; }
+      });
+      r.updatedAt = now();
+      return clone(r);
     });
   }
 
-  // 内容列表（后端 content 模块尚未实现，当前用 mock）
-  function getContents(repoId) {
+  function updateCourseCode(id, courseCode) {
+    if (!MOCK) { return mutate('PATCH', '/repositories/' + encodeURIComponent(id) + '/course-code', { courseCode: courseCode }); }
     return delay(100).then(function () {
-      return DB.contents.filter(function (c) {
-        return String(c.repository_id) === String(repoId) && !c.deleted_at;
-      }).map(function (c) {
-        var o = clone(c);
-        o.authorName = userDisplay(c.author_id);
-        return o;
-      });
+      var r = DB.repositories.find(function (x) { return String(x.id) === String(id); });
+      if (!r) { throw { type: 'not-found', message: '无法访问该仓库，或你无权访问' }; }
+      if (DB.repositories.some(function (x) { return x.id !== r.id && x.courseCode === courseCode; })) {
+        throw { type: 'duplicate', message: '该编号不可用' };
+      }
+      r.courseCode = courseCode;
+      r.updatedAt = now();
+      return clone(r);
     });
   }
 
-  // 课程编号唯一性检查（数据字典：仅未删除仓库参与查重）
+  function deleteRepo(id) {
+    if (!MOCK) { return mutate('DELETE', '/repositories/' + encodeURIComponent(id)); }
+    return delay(80).then(function () { return null; });
+  }
+
+  // 兼容旧调用：可见性切换走 PUT /api/repositories/{id}
+  function switchVisibility(id, visibility) {
+    return updateRepo(id, { visibility: visibility });
+  }
+
+  // 兼容旧调用：编号查重（仅前端提示用）
   function checkCourseCode(code) {
-    return delay(90).then(function () {
-      var normalized = String(code).trim().toUpperCase();
-      var exists = DB.repositories.some(function (r) {
-        return !r.deleted_at && r.active_course_code_key === normalized;
-      });
+    return getRepos().then(function (list) {
+      var exists = list.some(function (r) { return r.courseCode === code; });
       return { available: !exists, message: exists ? '该编号不可用' : '该编号可用' };
     });
   }
 
-  // 可见性切换（后端尚未实现，当前用 mock；仅所有者可操作）
-  function switchVisibility(id, visibility) {
-    return delay(120).then(function () {
-      var repo = DB.repositories.find(function (r) { return String(r.id) === String(id); });
-      if (repo) {
-        repo.visibility = visibility;
-        repo.active_course_code_key = visibility === 'PRIVATE' && repo.visibility === 'PRIVATE' ? null : repo.active_course_code_key;
-      }
-      return { ok: true, visibility: visibility };
+  /* ---------- 内容与文件 ---------- */
+  function getContents(repoId, contentType) {
+    if (!MOCK) {
+      var q = contentType ? '?contentType=' + encodeURIComponent(contentType) : '';
+      return request('/repositories/' + encodeURIComponent(repoId) + '/contents' + q);
+    }
+    return delay(80).then(function () {
+      return DB.contents.filter(function (c) {
+        return String(c.repositoryId) === String(repoId) && (!contentType || c.contentType === contentType);
+      }).map(clone);
     });
   }
 
-  // 文件上传（后端尚未实现，当前用 mock；单文件失败不阻塞）
-  function uploadFiles(files) {
+  function getContent(id) {
+    if (!MOCK) { return request('/contents/' + encodeURIComponent(id)); }
+    return delay(60).then(function () {
+      var c = DB.contents.find(function (x) { return String(x.id) === String(id); });
+      if (!c) { throw { type: 'not-found', status: 404, message: '无法访问该仓库，或你无权访问' }; }
+      return clone(c);
+    });
+  }
+
+  function createContent(repoId, data) {
+    if (!MOCK) { return mutate('POST', '/repositories/' + encodeURIComponent(repoId) + '/contents', data); }
+    return delay(80).then(function () {
+      var me = DB.users[DB.currentUserId];
+      var id = Math.max.apply(null, [0].concat(DB.contents.map(function (c) { return c.id; }))) + 1;
+      var rec = {
+        id: id, repositoryId: Number(repoId), authorId: me.id, authorUsername: me.username,
+        contentType: data.contentType, title: data.title, bodyText: data.bodyText || null,
+        parseStatus: null, originalName: null, fileSize: null, createdAt: now(), updatedAt: now()
+      };
+      DB.contents.push(rec);
+      return clone(rec);
+    });
+  }
+
+  function updateContent(id, data) {
+    if (!MOCK) { return mutate('PUT', '/contents/' + encodeURIComponent(id), data); }
+    return delay(80).then(function () {
+      var c = DB.contents.find(function (x) { return String(x.id) === String(id); });
+      if (c) { if (data.title !== undefined) c.title = data.title; if (data.bodyText !== undefined) c.bodyText = data.bodyText; c.updatedAt = now(); }
+      return clone(c);
+    });
+  }
+
+  function deleteContent(id) {
+    if (!MOCK) { return mutate('DELETE', '/contents/' + encodeURIComponent(id)); }
+    return delay(60).then(function () {
+      DB.contents = DB.contents.filter(function (x) { return String(x.id) !== String(id); });
+      return null;
+    });
+  }
+
+  // 逐个文件上传，单文件失败不阻塞其余文件
+  function uploadFiles(repoId, files) {
+    if (!MOCK) {
+      return Promise.all(files.map(function (f, i) {
+        var form = new FormData();
+        form.append('file', f);
+        return mutate('POST', '/repositories/' + encodeURIComponent(repoId) + '/contents/files', form, true)
+          .then(function (data) { return { index: i, ok: true, data: data }; })
+          .catch(function (err) { return { index: i, ok: false, message: err.message || '解析失败，可重试' }; });
+      }));
+    }
     return delay(200).then(function () {
-      return files.map(function (f) {
+      return files.map(function (f, i) {
         var failed = /损坏|broken|error/i.test(f.name);
         return {
-          original_name: f.name,
-          parse_status: failed ? 'FAILED' : 'SUCCESS',
-          message: failed ? '解析失败，可重试' : '解析完成'
+          index: i, ok: !failed,
+          message: failed ? '解析失败，可重试' : '解析完成',
+          data: { originalName: f.name, parseStatus: failed ? 'FAILED' : 'SUCCESS' }
         };
       });
     });
   }
 
-  // AI 问答（后端尚未实现，当前用 mock；引用 document_chunks）
-  function askAI(question, repoId) {
-    return delay(400).then(function () {
-      if (/超时|timeout/i.test(question)) {
-        throw { type: 'timeout', message: 'AI 服务超时，问题已保留' };
-      }
-      if (/洛必达|导数|极限/.test(question)) {
-        var chunks = DB.chunks.filter(function (c) {
-          var content = DB.contents.find(function (x) { return x.id === c.content_id; });
-          return content && String(content.repository_id) === String(repoId);
-        });
-        return {
-          answer: '根据仓库资料，洛必达法则适用于 0/0 型与 ∞/∞ 型未定式，使用时需满足函数可导且分母导数不为零的条件。',
-          citations: chunks.map(function (c) {
-            var content = DB.contents.find(function (x) { return x.id === c.content_id; });
-            return { file: content.title, uploader: userDisplay(content.author_id), location: c.location_label };
-          }),
-          covered: true
-        };
-      }
-      return { answer: '当前资料未涉及该问题，不引用其他仓库内容。', citations: [], covered: false };
+  function reparseFile(repoId, contentId) {
+    if (!MOCK) { return mutate('POST', '/repositories/' + encodeURIComponent(repoId) + '/contents/' + encodeURIComponent(contentId) + '/reparse'); }
+    return delay(120).then(function () { return { id: Number(contentId), parseStatus: 'SUCCESS' }; });
+  }
+
+  /* ---------- AI 对话与问答 ---------- */
+  function getConversations(repoId) {
+    if (!MOCK) { return request('/repositories/' + encodeURIComponent(repoId) + '/ai/conversations'); }
+    return delay(60).then(function () { return DB.conversations.filter(function (c) { return String(c.repositoryId) === String(repoId); }).map(clone); });
+  }
+
+  function createConversation(repoId, title) {
+    if (!MOCK) { return mutate('POST', '/repositories/' + encodeURIComponent(repoId) + '/ai/conversations', { title: title }); }
+    return delay(60).then(function () {
+      var rec = { id: Date.now(), repositoryId: Number(repoId), userId: DB.currentUserId, title: title || '新对话', createdAt: now(), updatedAt: now() };
+      DB.conversations.unshift(rec);
+      return clone(rec);
     });
   }
 
-  // 错题与复盘（后端 learning_record 尚未实现，当前用 mock）
+  function getMessages(repoId, conversationId) {
+    if (!MOCK) { return request('/repositories/' + encodeURIComponent(repoId) + '/ai/conversations/' + encodeURIComponent(conversationId) + '/messages'); }
+    return delay(60).then(function () { return []; });
+  }
+
+  // 返回 AnswerResponse { conversationId, messageId, covered, answer, citations }
+  function askAI(repoId, conversationId, question) {
+    if (!MOCK) {
+      return mutate('POST', '/repositories/' + encodeURIComponent(repoId) + '/ai/conversations/' + encodeURIComponent(conversationId) + '/ask', { question: question });
+    }
+    return delay(350).then(function () {
+      if (/超时|timeout/i.test(question)) {
+        throw { type: 'timeout', message: 'AI 服务超时，问题已保留，请重试' };
+      }
+      if (/洛必达|导数|极限|等价无穷小/.test(question)) {
+        var chunks = DB.chunks.filter(function (c) {
+          var content = DB.contents.find(function (x) { return x.id === c.contentId; });
+          return content && String(content.repositoryId) === String(repoId);
+        });
+        return {
+          conversationId: Number(conversationId), messageId: 1, covered: true,
+          answer: '当两个无穷小量比值的极限为 1 时，可以在乘除运算中使用等价替换。\n需要注意，加减运算中直接替换可能导致结果错误。',
+          citations: chunks.map(function (c) {
+            var content = DB.contents.find(function (x) { return x.id === c.contentId; });
+            return { chunkId: c.id, fileName: content.title, uploader: content.authorUsername, position: c.locationLabel, quote: c.textContent };
+          })
+        };
+      }
+      return { conversationId: Number(conversationId), messageId: 2, covered: false, answer: '当前资料未涉及', citations: [] };
+    });
+  }
+
+  function getCitations(repoId, messageId) {
+    if (!MOCK) { return request('/repositories/' + encodeURIComponent(repoId) + '/ai/messages/' + encodeURIComponent(messageId) + '/citations'); }
+    return delay(50).then(function () { return []; });
+  }
+
+  /* ---------- 审计 ---------- */
+  function getAudits(repoId) {
+    if (!MOCK) { return request('/repositories/' + encodeURIComponent(repoId) + '/audits'); }
+    return delay(60).then(function () { return { records: [], total: 0, page: 1, size: 20, totalPages: 0 }; });
+  }
+
+  /* ---------- 错题复盘（后端 learning_record 尚未实现，仅 mock） ---------- */
   function getMistakes(repoId) {
-    return delay(90).then(function () {
-      var me = DB.users[DB.currentUserId];
-      return DB.learning_records.filter(function (x) {
-        return x.user_id === me.id && (!repoId || String(x.repository_id) === String(repoId));
+    return delay(80).then(function () {
+      return DB.learningRecords.filter(function (x) {
+        return x.userId === DB.currentUserId && (!repoId || String(x.repositoryId) === String(repoId));
       }).map(function (x) {
         var o = clone(x);
-        var repo = DB.repositories.find(function (r) { return r.id === x.repository_id; });
+        var repo = DB.repositories.find(function (r) { return r.id === x.repositoryId; });
         o.repoName = repo ? repo.name : '未知仓库';
         return o;
       });
@@ -241,23 +360,21 @@
   }
 
   function addMistake(data) {
-    return delay(100).then(function () {
-      var me = DB.users[DB.currentUserId];
-      var id = Math.max.apply(null, [0].concat(DB.learning_records.map(function (x) { return x.id; }))) + 1;
+    return delay(80).then(function () {
+      var id = Math.max.apply(null, [0].concat(DB.learningRecords.map(function (x) { return x.id; }))) + 1;
       var rec = {
-        id: id, user_id: me.id, repository_id: Number(data.repository_id),
-        knowledge_point: data.knowledge_point, question: data.question,
-        reason: data.reason || '', reviewed: false,
-        created_at: new Date().toISOString().slice(0, 19).replace('T', ' ')
+        id: id, userId: DB.currentUserId, repositoryId: Number(data.repositoryId),
+        knowledgePoint: data.knowledgePoint, question: data.question, reason: data.reason || '',
+        reviewed: false, createdAt: now()
       };
-      DB.learning_records.unshift(rec);
+      DB.learningRecords.unshift(rec);
       return clone(rec);
     });
   }
 
   function markReviewed(id, reviewed) {
-    return delay(80).then(function () {
-      var rec = DB.learning_records.find(function (x) { return String(x.id) === String(id); });
+    return delay(60).then(function () {
+      var rec = DB.learningRecords.find(function (x) { return String(x.id) === String(id); });
       if (rec) { rec.reviewed = !!reviewed; }
       return { ok: true, reviewed: !!reviewed };
     });
@@ -265,19 +382,14 @@
 
   window.API = {
     MOCK: MOCK,
-    getCurrentUser: getCurrentUser,
-    login: login,
-    register: register,
-    logout: logout,
-    getRepos: getRepos,
-    getRepo: getRepo,
-    getContents: getContents,
-    checkCourseCode: checkCourseCode,
-    switchVisibility: switchVisibility,
-    uploadFiles: uploadFiles,
-    askAI: askAI,
-    getMistakes: getMistakes,
-    addMistake: addMistake,
-    markReviewed: markReviewed
+    getCurrentUser: getCurrentUser, login: login, register: register, logout: logout,
+    getRepos: getRepos, getRepo: getRepo, createRepo: createRepo, updateRepo: updateRepo,
+    updateCourseCode: updateCourseCode, deleteRepo: deleteRepo,
+    switchVisibility: switchVisibility, checkCourseCode: checkCourseCode,
+    getContents: getContents, getContent: getContent, createContent: createContent, updateContent: updateContent,
+    deleteContent: deleteContent, uploadFiles: uploadFiles, reparseFile: reparseFile,
+    getConversations: getConversations, createConversation: createConversation,
+    getMessages: getMessages, askAI: askAI, getCitations: getCitations, getAudits: getAudits,
+    getMistakes: getMistakes, addMistake: addMistake, markReviewed: markReviewed
   };
 })();

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>内容详情 · CourseNest</title>
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<div id="shell"></div>
+<div class="app-shell">
+<aside id="sidebar" class="sidebar"></aside>
+<main class="main">
+  <div class="breadcrumb"><a href="index.html">首页 / 仓库列表</a> / 内容详情</div>
+  <div id="detail"></div>
+</main>
+</div>
+
+<script src="assets/js/mock-data.js"></script>
+<script src="assets/js/api.js"></script>
+<script src="assets/js/common.js"></script>
+<script>
+(function () {
+  UI.renderShell('index.html');
+  var id = new URLSearchParams(window.location.search).get('id') || '1';
+
+  Promise.all([API.getCurrentUser(), API.getContent(id)])
+    .then(function (res) { render(res[1], res[0]); })
+    .catch(function (err) {
+      if (err && err.type === 'unauthorized') { window.location.href = 'login.html'; return; }
+      UI.goError(err && (err.type === 'forbidden' || err.status === 403) ? 'forbidden' : 'not-found');
+    });
+
+  function render(c, me) {
+    var typeName = { FILE: '资料', NOTE: '笔记', QUESTION: '问题' };
+    var meta = typeName[c.contentType] + '  ·  作者：' + UI.displayName(c.authorUsername) +
+      '  ·  创建于 ' + String(c.createdAt || '').slice(0, 16).replace('T', ' ') +
+      '  ·  最后修改于 ' + String(c.updatedAt || '').slice(0, 16).replace('T', ' ');
+    var canEdit = c.authorId === me.id;
+    var err = c.parseStatus === 'FAILED' ? '原因：文档内容无法提取' : '';
+    var preview = c.bodyText
+      ? UI.esc(c.bodyText).replace(/\n+/g, '<br><br>')
+      : (c.parseStatus === 'SUCCESS'
+        ? '当 x 趋近于 0 时，sin x 与 x 是等价无穷小。'
+        : (c.parseStatus === 'FAILED' ? '解析失败，暂无法预览原文。' : '资料正在解析中，请稍后查看。'));
+
+    document.getElementById('detail').innerHTML =
+      '<div class="page-head"><div>' +
+      '<h1 class="page-title">' + UI.esc(c.title) + '</h1>' +
+      '<p class="page-sub">' + meta + '　' + (c.contentType === 'FILE' ? UI.statusBadge(c.parseStatus) : '<span class="badge badge-public">已收录</span>') + '</p>' +
+      '</div><div style="display:flex;gap:10px;flex-wrap:wrap">' +
+      (canEdit ? '<button class="btn btn-ghost" id="btn-edit">编辑内容</button>' : '') +
+      (canEdit ? '<button class="btn btn-danger" id="btn-delete">删除内容</button>' : '') +
+      '<a class="btn btn-ghost" href="repo-detail.html?id=' + c.repositoryId + '">返回仓库列表</a>' +
+      '</div></div>' +
+
+      (err ? '<div class="notice"><span>!</span><span>' + err + ' · <button class="logout-btn" id="btn-reparse" style="color:var(--danger)">重试</button></span></div>' : '') +
+
+      '<div class="grid" style="grid-template-columns:2fr 1fr">' +
+      '<div class="card"><h3 class="section-title" style="margin-top:0">原文预览</h3>' +
+      '<div class="preview-box">' + preview + '</div></div>' +
+      '<div class="card"><h3 class="section-title" style="margin-top:0">内容信息</h3>' +
+      '<dl class="info-list">' +
+      '<dt>类型</dt><dd>' + typeName[c.contentType] + '</dd>' +
+      '<dt>作者</dt><dd>' + UI.esc(UI.displayName(c.authorUsername)) + '</dd>' +
+      '<dt>解析状态</dt><dd>' + (c.contentType === 'FILE' ? UI.statusBadge(c.parseStatus) : '已收录') + '</dd>' +
+      (c.fileSize ? '<dt>文件大小</dt><dd>' + (c.fileSize / 1024 / 1024).toFixed(1) + ' MB</dd>' : '') +
+      '<dt>创建时间</dt><dd>' + String(c.createdAt || '').slice(0, 16).replace('T', ' ') + '</dd>' +
+      '<dt>最后修改</dt><dd>' + String(c.updatedAt || '').slice(0, 16).replace('T', ' ') + '</dd>' +
+      '</dl>' +
+      '<div style="margin-top:20px"><a class="btn btn-primary" href="ai-chat.html?repo=' + c.repositoryId + '&q=' + encodeURIComponent('关于「' + c.title + '」的关键结论是什么？') + '">我要提问</a></div>' +
+      '</div></div>';
+
+    var editBtn = document.getElementById('btn-edit');
+    if (editBtn) {
+      editBtn.addEventListener('click', function () {
+        var mask = document.createElement('div');
+        mask.className = 'modal-mask';
+        mask.innerHTML = '<div class="modal"><h3>编辑内容</h3>' +
+          '<label class="field-label" for="e-title">标题</label><input class="field-input" id="e-title" maxlength="255" value="' + UI.esc(c.title).replace(/"/g, '&quot;') + '">' +
+          '<label class="field-label" for="e-body">正文</label><textarea class="field-input" id="e-body" rows="6">' + UI.esc(c.bodyText || '') + '</textarea>' +
+          '<div class="modal-actions"><button class="btn btn-ghost" data-act="cancel">取消</button>' +
+          '<button class="btn btn-primary" data-act="save">保存</button></div></div>';
+        document.body.appendChild(mask);
+        mask.addEventListener('click', function (ev) {
+          var act = ev.target.getAttribute('data-act');
+          if (act === 'cancel') { document.body.removeChild(mask); }
+          if (act === 'save') {
+            API.updateContent(c.id, {
+              title: document.getElementById('e-title').value.trim(),
+              bodyText: document.getElementById('e-body').value.trim()
+            }).then(function () { window.location.reload(); })
+              .catch(function (err2) { alert(err2.message || '保存失败'); });
+          }
+        });
+      });
+    }
+
+    var delBtn = document.getElementById('btn-delete');
+    if (delBtn) {
+      delBtn.addEventListener('click', function () {
+        UI.confirmDialog('删除内容', '删除后该内容将不可访问，且不会出现在列表与 AI 检索中。确认删除？', '删除内容', true)
+          .then(function (ok) {
+            if (!ok) { return; }
+            API.deleteContent(c.id).then(function () { window.location.href = 'repo-detail.html?id=' + c.repositoryId; })
+              .catch(function (err2) {
+                if (err2 && err2.type === 'forbidden') { UI.goError('forbidden'); }
+                else { alert(err2.message || '删除失败'); }
+              });
+          });
+      });
+    }
+
+    var rpBtn = document.getElementById('btn-reparse');
+    if (rpBtn) {
+      rpBtn.addEventListener('click', function () {
+        API.reparseFile(c.repositoryId, c.id).then(function () { window.location.reload(); });
+      });
+    }
+  }
+})();
+</script>
+</body>
+</html>

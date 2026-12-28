@@ -3,57 +3,81 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>上传资料 · AI 辅助校园学习工具</title>
+<title>上传课程资料 · CourseNest</title>
 <link rel="stylesheet" href="assets/css/style.css">
 </head>
 <body>
-<div id="topbar"></div>
-
-<main class="container">
-  <div class="breadcrumb"><a href="index.html">仓库首页</a> / 上传资料</div>
+<div id="shell"></div>
+<div class="app-shell">
+<aside id="sidebar" class="sidebar"></aside>
+<main class="main">
+  <div class="breadcrumb"><a href="index.html">首页 / 仓库列表</a> / 上传课程资料</div>
   <div class="page-head"><div>
-    <h1 class="page-title">上传资料</h1>
-    <p class="page-sub" id="repo-name">选择目标仓库，上传 PDF / PPTX / DOCX 文件</p>
+    <h1 class="page-title">上传课程资料</h1>
+    <p class="page-sub" id="repo-name">选择目标仓库并添加 PDF / PPTX / DOCX 文件</p>
   </div></div>
-
-  <div class="notice">
-    <span>⚠</span>
-    <div><strong>可见性提醒：</strong>上传到公开仓库的内容将对所有登录用户可见。请确认你有权传播这些资料，勿上传无权公开的材料。</div>
-  </div>
 
   <div class="card">
     <label style="display:block;font-weight:600;margin-bottom:6px">目标仓库</label>
-    <select id="repo-select" class="search" style="max-width:420px;margin-bottom:18px"></select>
+    <select id="repo-select" class="search" style="max-width:420px;margin-bottom:14px"></select>
+
+    <div class="notice" id="vis-notice">
+      <span>ⓘ</span><span id="vis-text">公开仓库上传内容将对所有登录用户可见，请确保资料版权合规。</span>
+    </div>
 
     <div class="dropzone" id="dropzone">
       <div class="dropzone-icon">⬆</div>
-      <div class="dropzone-title">拖拽文件到此处，或点击选择文件</div>
-      <div class="dropzone-hint">支持 PDF / PPTX / DOCX · 单文件不超过 50 MB · 单次不超过 10 个文件 · 单仓库不超过 500 MB</div>
+      <div class="dropzone-title">拖拽文件到这里，或点击上传</div>
+      <div class="dropzone-hint">支持 PDF、PPTX、DOCX · 单文件 ≤ 50 MB<br>单次 ≤ 10 个文件 · 单仓库 ≤ 500 MB</div>
     </div>
     <input type="file" id="file-input" multiple accept=".pdf,.pptx,.docx" class="hidden">
 
     <div id="upload-list" style="margin-top:20px"></div>
+    <div class="modal-actions" style="margin-top:20px">
+      <button class="btn btn-ghost" id="btn-cancel">取消</button>
+      <button class="btn btn-primary" id="btn-start" disabled>开始上传</button>
+    </div>
   </div>
 </main>
+</div>
 
 <script src="assets/js/mock-data.js"></script>
 <script src="assets/js/api.js"></script>
 <script src="assets/js/common.js"></script>
 <script>
 (function () {
-  document.getElementById('topbar').innerHTML = UI.renderTopbar('upload.html');
+  UI.renderShell('upload.html');
   var select = document.getElementById('repo-select');
   var list = document.getElementById('upload-list');
   var dropzone = document.getElementById('dropzone');
   var fileInput = document.getElementById('file-input');
+  var btnStart = document.getElementById('btn-start');
   var preselect = new URLSearchParams(window.location.search).get('repo') || '';
+  var pending = [];
+  var me = null;
 
-  API.getRepos().then(function (repos) {
+  Promise.all([API.getCurrentUser(), API.getRepos()]).then(function (res) {
+    me = res[0];
+    var repos = res[1];
     select.innerHTML = repos.map(function (r) {
-      return '<option value="' + r.id + '"' + (r.id === preselect ? ' selected' : '') + '>' +
-        UI.esc(r.name) + '（' + (r.visibility === 'PUBLIC' ? '公开' : '私密') + '）</option>';
+      return '<option value="' + r.id + '"' + (String(r.id) === String(preselect) ? ' selected' : '') + '>' +
+        UI.esc(r.courseCode + ' ' + r.name) + (r.visibility === 'PUBLIC' ? '（公开）' : '（私密）') + '</option>';
     }).join('');
+    syncVisibility();
   });
+
+  function syncVisibility() {
+    var opt = select.options[select.selectedIndex];
+    if (!opt) { return; }
+    var isPub = opt.text.indexOf('公开') >= 0;
+    document.getElementById('vis-text').textContent = isPub
+      ? '公开仓库上传内容将对所有登录用户可见，请确保资料版权合规。'
+      : '私密仓库仅所有者可访问，平台管理员及其他用户均不可查看。';
+    document.getElementById('repo-name').textContent = '目标：' + opt.text + ' · 可见性：' + (isPub ? '公开仓库' : '私密仓库');
+  }
+
+  select.addEventListener('change', syncVisibility);
+  document.getElementById('btn-cancel').addEventListener('click', function () { window.history.back(); });
 
   dropzone.addEventListener('click', function () { fileInput.click(); });
   ['dragenter', 'dragover'].forEach(function (evt) {
@@ -68,27 +92,75 @@
   function handleFiles(files) {
     var arr = Array.prototype.slice.call(files);
     if (!arr.length) { return; }
-    if (arr.length > 10) { alert('单次最多上传 10 个文件'); return; }
+    if (pending.length + arr.length > 10) { alert('单次 ≤ 10 个文件'); return; }
     var oversized = arr.filter(function (f) { return f.size > 50 * 1024 * 1024; });
-    if (oversized.length) { alert('单个文件不能超过 50 MB：' + oversized.map(function (f) { return f.name; }).join('、')); return; }
+    if (oversized.length) { alert('单文件 ≤ 50 MB：' + oversized.map(function (f) { return f.name; }).join('、')); return; }
+    pending = pending.concat(arr);
+    renderRows();
+    btnStart.disabled = false;
+  }
 
-    // 先渲染待解析状态
-    list.innerHTML = arr.map(function (f, i) {
-      return '<div class="upload-row" id="row-' + i + '"><span class="file-icon">FILE</span>' +
-        '<div class="item-main"><div class="item-title">' + UI.esc(f.name) + '</div>' +
-        '<div class="item-sub">' + (f.size / 1024).toFixed(1) + ' KB</div>' +
-        '<div class="progress"><div class="progress-bar" id="bar-' + i + '" style="width:10%"></div></div></div>' +
-        '<span id="st-' + i + '">' + UI.statusBadge('PENDING') + '</span></div>';
-    }).join('');
+  function renderRows() {
+    list.innerHTML = pending.map(function (f, i) {
+      var ext = (f.name.split('.').pop() || 'FILE').toUpperCase().slice(0, 4);
+      var mb = (f.size / 1024 / 1024).toFixed(1);
+      return '<div class="upload-row" id="row-' + i + '"><span class="file-icon">' + UI.esc(ext) + '</span>' +
+        '<div class="item-main"><div class="item-title">' + UI.esc(f.name) + '　<span id="st-' + i + '">' + UI.statusBadge('PENDING') + '</span></div>' +
+        '<div class="item-sub" id="meta-' + i + '">' + mb + ' MB · 上传者：' + UI.esc(me ? UI.displayName(me.username) : '') + '</div>' +
+        '<div class="progress"><div class="progress-bar" id="bar-' + i + '" style="width:0%"></div></div>' +
+        '<div id="extra-' + i + '" class="side-tip" style="margin-top:6px"></div></div>' +
+        '<button class="btn btn-sm btn-ghost" data-remove="' + i + '">移除</button></div>';
+    }).join('') + (pending.length
+      ? '<div class="side-tip">' + UI.parseFlowHtml() + '</div>' : '');
 
-    // 通过接口上传；单文件失败不阻塞其他文件
-    API.uploadFiles(arr.map(function (f) { return { name: f.name, size: f.size }; })).then(function (results) {
-      results.forEach(function (r, i) {
-        document.getElementById('bar-' + i).style.width = r.parse_status === 'FAILED' ? '40%' : '100%';
-        document.getElementById('st-' + i).innerHTML = UI.statusBadge(r.parse_status);
+    list.querySelectorAll('[data-remove]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        pending.splice(Number(b.getAttribute('data-remove')), 1);
+        renderRows();
+        btnStart.disabled = pending.length === 0;
       });
     });
   }
+
+  btnStart.addEventListener('click', function () {
+    if (!pending.length) { return; }
+    btnStart.disabled = true;
+    btnStart.textContent = '上传中…';
+    // POST /api/repositories/{id}/contents/files，逐个上传，单文件失败不阻塞
+    API.uploadFiles(select.value, pending).then(function (results) {
+      results.forEach(function (r) {
+        var i = r.index;
+        var okStatus = r.ok ? (r.data && r.data.parseStatus) || 'SUCCESS' : 'FAILED';
+        var bar = document.getElementById('bar-' + i);
+        var st = document.getElementById('st-' + i);
+        var extra = document.getElementById('extra-' + i);
+        if (bar) { bar.style.width = r.ok ? '100%' : '40%'; }
+        if (st) { st.innerHTML = UI.statusBadge(okStatus); }
+        if (extra) {
+          extra.innerHTML = okStatus === 'FAILED'
+            ? '原因：文档内容无法提取 · <button class="logout-btn" data-retry="' + i + '" style="color:var(--danger)">重试</button>'
+            : UI.esc(me ? UI.displayName(me.username) : '') + ' · 第 18 页';
+        }
+      });
+      list.querySelectorAll('[data-retry]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var idx = Number(b.getAttribute('data-retry'));
+          var f = pending[idx];
+          if (f) {
+            pending = [f];
+            renderRows();
+            btnStart.click();
+          }
+        });
+      });
+      btnStart.disabled = false;
+      btnStart.textContent = '开始上传';
+    }).catch(function (err) {
+      alert(err.message || '上传失败');
+      btnStart.disabled = false;
+      btnStart.textContent = '开始上传';
+    });
+  });
 })();
 </script>
 </body>
