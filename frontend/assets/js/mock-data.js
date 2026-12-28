@@ -35,6 +35,14 @@ window.MOCK = {
     { id: 102, contentId: 1, locationLabel: '第 18 页', textContent: '当两个无穷小量比值的极限为 1 时，可以在乘除运算中使用等价替换。需要注意，加减运算中直接替换可能导致结果错误。' }
   ],
 
+  // AuditLogResponse
+  auditLogs: [
+    { id: 1, repositoryId: 1, actorId: 1, action: 'CREATE_REPOSITORY', targetType: 'REPOSITORY', targetId: 1, targetName: '高等数学课程仓库', targetCourseCode: 'CS-101', beforeData: null, afterData: { name: '高等数学课程仓库', visibility: 'PUBLIC' }, result: 'SUCCESS', createdAt: '2026-09-01T08:00:00' },
+    { id: 2, repositoryId: 1, actorId: 1, action: 'UPDATE_REPOSITORY', targetType: 'REPOSITORY', targetId: 1, targetName: '高等数学课程仓库', targetCourseCode: 'CS-101', beforeData: { description: '旧简介' }, afterData: { description: '极限、导数与积分的课件、笔记与复习问题。' }, result: 'SUCCESS', createdAt: '2026-12-03T10:32:00' },
+    { id: 3, repositoryId: 1, actorId: 2, action: 'CREATE_CONTENT', targetType: 'CONTENT', targetId: 5, targetName: '线性代数复习提纲.docx', targetCourseCode: null, beforeData: null, afterData: { contentType: 'FILE', parseStatus: 'FAILED' }, result: 'SUCCESS', createdAt: '2026-12-02T18:21:00' },
+    { id: 4, repositoryId: 2, actorId: 3, action: 'CREATE_REPOSITORY', targetType: 'REPOSITORY', targetId: 2, targetName: '线性代数课程仓库', targetCourseCode: 'CS-102', beforeData: null, afterData: { name: '线性代数课程仓库', visibility: 'PUBLIC' }, result: 'SUCCESS', createdAt: '2026-09-05T10:00:00' }
+  ],
+
   // 错题复盘（后端 learning_record 尚未实现，字段按需求报告 UC-05 推定）
   learningRecords: [
     { id: 1, userId: 1, repositoryId: 1, knowledgePoint: '洛必达法则', question: '0/0 型未定式什么时候不能直接洛必达？', reason: '忘记先验证分母导数不为零', reviewed: false, createdAt: '2026-11-29T21:10:00' },

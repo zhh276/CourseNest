@@ -235,6 +235,32 @@ textarea.field-input { resize: vertical; }
 .citation-card .cite-quote { color: var(--text); border-left: 3px solid var(--brand); padding-left: 8px; }
 .preview-box { background: #f7faf9; border: 1px solid var(--border); border-radius: 8px; padding: 22px; min-height: 220px; line-height: 2; }
 
+/* 管理端 */
+.admin-layout { display: grid; grid-template-columns: minmax(340px, .9fr) minmax(0, 1.35fr); gap: 18px; align-items: start; }
+.admin-panel { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+.admin-panel-head { padding: 16px 18px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.admin-panel-head h3 { font-size: 15px; color: var(--brand-dark); }
+.admin-panel-body { padding: 16px 18px; }
+.admin-table-wrap { overflow-x: auto; }
+.admin-table-wrap .data-table { border: none; border-radius: 0; }
+.data-table th.compact, .data-table td.compact { padding: 10px 12px; }
+.data-table tbody tr:hover { background: #f8fbfa; }
+.data-table td .btn { white-space: nowrap; }
+.table-empty { text-align: center; color: var(--muted); padding: 36px 16px !important; }
+.admin-toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+.admin-toolbar .search { min-width: 180px; }
+.filter-grid { display: grid; grid-template-columns: repeat(5, minmax(130px, 1fr)); gap: 12px; align-items: end; margin-bottom: 18px; }
+.filter-field label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 5px; }
+.filter-field .search, .filter-field .field-input { width: 100%; min-width: 0; }
+.audit-details summary { cursor: pointer; color: var(--brand); font-size: 12px; }
+.audit-json { margin-top: 8px; padding: 10px; background: var(--bg); border-radius: 6px; font-size: 11px; white-space: pre-wrap; word-break: break-word; max-width: 360px; }
+.action-tag { display: inline-flex; padding: 3px 8px; border-radius: 6px; background: var(--info-bg); color: var(--brand); font-size: 12px; font-weight: 600; }
+
+@media (max-width: 1100px) {
+  .admin-layout { grid-template-columns: 1fr; }
+  .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 @media (max-width: 980px) {
   .chat-shell { grid-template-columns: 1fr; }
 }
@@ -259,4 +285,5 @@ textarea.field-input { resize: vertical; }
   .main, .container { padding: 24px 18px 48px; }
   .stats { grid-template-columns: repeat(2, 1fr); }
   .chat-layout { grid-template-columns: 1fr; }
+  .filter-grid { grid-template-columns: 1fr; }
 }

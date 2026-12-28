@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>管理端 · 审计记录 · CourseNest</title>
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<div id="shell"></div>
+<div class="app-shell">
+<aside id="sidebar" class="sidebar"></aside>
+<main class="main">
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">管理端 · 审计记录</h1>
+      <p class="page-sub">查询当前公开仓库的治理与内容操作，支持仓库、动作、操作人和时间范围筛选。</p>
+    </div>
+    <a class="btn btn-ghost" href="admin.html">返回内容治理</a>
+  </div>
+
+  <div id="audit-msg" class="auth-err hidden"></div>
+
+  <div class="card" style="margin-bottom:18px">
+    <div class="filter-grid">
+      <div class="filter-field">
+        <label for="filter-repo">公开仓库</label>
+        <select class="field-input" id="filter-repo"><option value="">全部仓库</option></select>
+      </div>
+      <div class="filter-field">
+        <label for="filter-action">操作类型</label>
+        <select class="field-input" id="filter-action">
+          <option value="">全部操作</option>
+          <option value="CREATE_REPOSITORY">创建仓库</option>
+          <option value="UPDATE_REPOSITORY">修改仓库</option>
+          <option value="CHANGE_VISIBILITY">切换可见性</option>
+          <option value="CHANGE_COURSE_CODE">修改课程编号</option>
+          <option value="DELETE_REPOSITORY">删除仓库</option>
+          <option value="CREATE_CONTENT">创建内容</option>
+          <option value="UPDATE_CONTENT">修改内容</option>
+          <option value="DELETE_CONTENT">删除内容</option>
+        </select>
+      </div>
+      <div class="filter-field">
+        <label for="filter-operator">操作人 ID</label>
+        <input class="field-input" id="filter-operator" type="number" min="1" placeholder="可选">
+      </div>
+      <div class="filter-field">
+        <label for="filter-start">开始时间</label>
+        <input class="field-input" id="filter-start" type="datetime-local">
+      </div>
+      <div class="filter-field">
+        <label for="filter-end">结束时间</label>
+        <input class="field-input" id="filter-end" type="datetime-local">
+      </div>
+    </div>
+    <div class="admin-toolbar" style="margin-bottom:0">
+      <button class="btn btn-primary btn-sm" id="btn-search">查询</button>
+      <button class="btn btn-ghost btn-sm" id="btn-reset">重置</button>
+      <select class="field-input" id="filter-size" style="width:110px;margin-left:auto">
+        <option value="20">20 条/页</option>
+        <option value="50">50 条/页</option>
+        <option value="100">100 条/页</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="card" style="padding:0;overflow:hidden">
+    <div class="admin-panel-head">
+      <h3>审计结果</h3>
+      <span class="side-tip" id="audit-total">加载中…</span>
+    </div>
+    <div class="admin-table-wrap">
+      <table class="data-table">
+        <thead><tr>
+          <th class="compact">时间</th>
+          <th class="compact">仓库</th>
+          <th class="compact">操作</th>
+          <th class="compact">对象</th>
+          <th class="compact">操作人</th>
+          <th class="compact">结果</th>
+          <th class="compact">详情</th>
+        </tr></thead>
+        <tbody id="audit-rows">
+          <tr><td colspan="7" class="table-empty">加载中…</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="admin-panel-body">
+      <div class="pager" id="audit-pager"></div>
+    </div>
+  </div>
+</main>
+</div>
+
+<script src="assets/js/mock-data.js"></script>
+<script src="assets/js/api.js"></script>
+<script src="assets/js/common.js"></script>
+<script>
+(function () {
+  'use strict';
+  UI.renderShell('audits.html');
+
+  var rows = document.getElementById('audit-rows');
+  var pager = document.getElementById('audit-pager');
+  var msg = document.getElementById('audit-msg');
+  var repoSelect = document.getElementById('filter-repo');
+  var actionSelect = document.getElementById('filter-action');
+  var operatorInput = document.getElementById('filter-operator');
+  var startInput = document.getElementById('filter-start');
+  var endInput = document.getElementById('filter-end');
+  var sizeSelect = document.getElementById('filter-size');
+  var repoMap = {};
+  var page = 1;
+  var totalPages = 0;
+
+  var actionLabels = {
+    CREATE_REPOSITORY: '创建仓库',
+    UPDATE_REPOSITORY: '修改仓库',
+    CHANGE_VISIBILITY: '切换可见性',
+    CHANGE_COURSE_CODE: '修改课程编号',
+    DELETE_REPOSITORY: '删除仓库',
+    CREATE_CONTENT: '创建内容',
+    UPDATE_CONTENT: '修改内容',
+    DELETE_CONTENT: '删除内容'
+  };
+
+  function fmt(value) {
+    return String(value || '').slice(0, 19).replace('T', ' ');
+  }
+
+  function toIsoSeconds(value) {
+    if (!value) { return ''; }
+    return value.length === 16 ? value + ':00' : value;
+  }
+
+  function jsonBlock(label, data) {
+    if (data === null || data === undefined) { return ''; }
+    return '<div class="item-sub">' + label + '</div><pre class="audit-json">' +
+      UI.esc(JSON.stringify(data, null, 2)) + '</pre>';
+  }
+
+  function showMessage(text) {
+    msg.textContent = text || '';
+    msg.classList.toggle('hidden', !text);
+  }
+
+  function handleError(err) {
+    if (err && err.status === 403) { UI.goError('forbidden'); return; }
+    if (err && err.status === 404) { UI.goError('not-found'); return; }
+    showMessage(err && err.message ? err.message : '查询失败，请稍后重试');
+  }
+
+  function loadRepositories() {
+    return API.getAdminRepos({ page: 1, size: 100 }).then(function (data) {
+      var records = data.records || [];
+      records.forEach(function (repo) { repoMap[String(repo.id)] = repo; });
+      repoSelect.innerHTML = '<option value="">全部仓库</option>' + records.map(function (repo) {
+        return '<option value="' + repo.id + '">' +
+          UI.esc(repo.courseCode + ' · ' + repo.name) + '</option>';
+      }).join('');
+    });
+  }
+
+  function queryParams() {
+    return {
+      repositoryId: repoSelect.value,
+      action: actionSelect.value,
+      operatorId: operatorInput.value.trim(),
+      startTime: toIsoSeconds(startInput.value),
+      endTime: toIsoSeconds(endInput.value),
+      page: page,
+      size: Number(sizeSelect.value)
+    };
+  }
+
+  function renderPager(data) {
+    totalPages = Number(data.totalPages || 0);
+    var pages = Math.max(1, totalPages);
+    pager.innerHTML = '<span>共 ' + data.total + ' 条 · 第 ' + page + ' / ' + pages + ' 页</span>' +
+      '<button class="btn btn-ghost" id="prev"' + (page <= 1 ? ' disabled' : '') + '>上一页</button>' +
+      '<button class="btn btn-ghost" id="next"' + (page >= pages ? ' disabled' : '') + '>下一页</button>';
+    var prev = document.getElementById('prev');
+    var next = document.getElementById('next');
+    if (prev) { prev.addEventListener('click', function () { if (page > 1) { page--; loadAudits(); } }); }
+    if (next) { next.addEventListener('click', function () { if (page < pages) { page++; loadAudits(); } }); }
+  }
+
+  function renderRows(records) {
+    if (!records.length) {
+      rows.innerHTML = '<tr><td colspan="7" class="table-empty">没有符合条件的审计记录</td></tr>';
+      return;
+    }
+    rows.innerHTML = records.map(function (log) {
+      var repo = repoMap[String(log.repositoryId)];
+      var repoText = repo
+        ? UI.esc(repo.courseCode + ' · ' + repo.name)
+        : '仓库 #' + log.repositoryId;
+      var target = UI.esc(log.targetName || ('#' + log.targetId));
+      if (log.targetCourseCode) {
+        target += '<div class="item-sub">' + UI.esc(log.targetCourseCode) + '</div>';
+      }
+      var details = jsonBlock('操作前', log.beforeData) + jsonBlock('操作后', log.afterData);
+      return '<tr>' +
+        '<td class="compact">' + fmt(log.createdAt) + '</td>' +
+        '<td class="compact">' + repoText + '</td>' +
+        '<td class="compact"><span class="action-tag">' +
+        UI.esc(actionLabels[log.action] || log.action) + '</span></td>' +
+        '<td class="compact">' + target + '<div class="item-sub">' +
+        UI.esc(log.targetType || '') + '</div></td>' +
+        '<td class="compact">#' + log.actorId + '</td>' +
+        '<td class="compact">' + (log.result === 'SUCCESS'
+          ? '<span class="badge badge-public">成功</span>'
+          : '<span class="badge badge-private">' + UI.esc(log.result || '未知') + '</span>') +
+        '</td>' +
+        '<td class="compact">' + (details
+          ? '<details class="audit-details"><summary>查看变更</summary>' + details + '</details>'
+          : '—') + '</td>' +
+        '</tr>';
+    }).join('');
+  }
+
+  function loadAudits() {
+    showMessage('');
+    return API.getAdminAudits(queryParams()).then(function (data) {
+      document.getElementById('audit-total').textContent = '共 ' + data.total + ' 条记录';
+      renderRows(data.records || []);
+      renderPager(data);
+    }).catch(handleError);
+  }
+
+  document.getElementById('btn-search').addEventListener('click', function () {
+    page = 1;
+    loadAudits();
+  });
+  document.getElementById('btn-reset').addEventListener('click', function () {
+    repoSelect.value = '';
+    actionSelect.value = '';
+    operatorInput.value = '';
+    startInput.value = '';
+    endInput.value = '';
+    sizeSelect.value = '20';
+    page = 1;
+    loadAudits();
+  });
+  sizeSelect.addEventListener('change', function () {
+    page = 1;
+    loadAudits();
+  });
+  [operatorInput, startInput, endInput].forEach(function (input) {
+    input.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter') { document.getElementById('btn-search').click(); }
+    });
+  });
+
+  API.getCurrentUser().then(function (me) {
+    if (!me || me.role !== 'ADMIN') {
+      UI.goError('forbidden');
+      return;
+    }
+    return loadRepositories().then(loadAudits);
+  }).catch(handleError);
+})();
+</script>
+</body>
+</html>

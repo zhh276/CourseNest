@@ -12,7 +12,7 @@
   var DISPLAY_NAMES = { lin123: '林同学', chen456: '陈同学', zhou789: '周同学', student_lin: '林同学' };
   function displayName(username) { return DISPLAY_NAMES[username] || username || ''; }
 
-  // 侧边栏按 Figma 高保真：首页/仓库列表、我的仓库、对话记录；管理员显示「管理员入口」
+  // 侧边栏：学习空间 + 管理员治理入口
   var NAV = [
     { href: 'index.html', label: '发现公开仓库', icon: '◈', key: 'home' },
     { href: 'index.html?tab=mine', label: '我的仓库', icon: '▤', key: 'mine' },
@@ -41,12 +41,18 @@
       return '<a class="side-link' + (on ? ' active' : '') + '" href="' + n.href + '">' +
         '<span class="side-icon">' + n.icon + '</span>' + n.label + '</a>';
     }).join('');
-    var createBtn = '<a class="btn btn-primary side-create" href="index.html?create=1">+ 创建仓库</a>';
-    var adminEntry = me && me.role === 'ADMIN'
-      ? '<div class="side-link" title="公开课程管理由成员 A 实现"><span class="side-icon">⚙</span>管理员入口</div>'
-      : '';
+    var sideActions = me && me.role === 'ADMIN'
+      ? '<div class="side-title" style="padding-top:16px;border-top:1px solid var(--border);margin-top:16px">平台管理</div>' +
+        '<nav class="side-nav">' +
+        '<a class="side-link' + (active === 'admin.html' ? ' active' : '') +
+        '" href="admin.html"><span class="side-icon">⚙</span>内容治理</a>' +
+        '<a class="side-link' + (active === 'audits.html' ? ' active' : '') +
+        '" href="audits.html"><span class="side-icon">◷</span>审计记录</a>' +
+        '</nav>'
+      : '<div class="side-divider"></div>' +
+        '<a class="btn btn-primary side-create" href="index.html?create=1">+ 创建仓库</a>';
     return '<div class="side-title">我的学习空间</div><nav class="side-nav">' + links + '</nav>' +
-      '<div class="side-divider"></div>' + createBtn + adminEntry +
+      sideActions +
       '<div class="side-foot"><strong>CourseNest</strong>课程仓库 · v0.1</div>';
   }
 

@@ -11,6 +11,17 @@
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function now() { return new Date().toISOString().slice(0, 19); }
 
+  function queryString(params) {
+    var pairs = [];
+    Object.keys(params || {}).forEach(function (key) {
+      var value = params[key];
+      if (value !== undefined && value !== null && value !== '') {
+        pairs.push(encodeURIComponent(key) + '=' + encodeURIComponent(value));
+      }
+    });
+    return pairs.length ? '?' + pairs.join('&') : '';
+  }
+
   /* ---------- 真实后端请求 ---------- */
   function request(path, options) {
     options = options || {};
@@ -259,16 +270,17 @@
     });
   }
 
-  // 逐个文件上传，单文件失败不阻塞其余文件
+  // 批量上传由后端逐文件处理，单文件失败不阻塞其余文件
   function uploadFiles(repoId, files) {
     if (!MOCK) {
-      return Promise.all(files.map(function (f, i) {
-        var form = new FormData();
-        form.append('file', f);
-        return mutate('POST', '/repositories/' + encodeURIComponent(repoId) + '/contents/files', form, true)
-          .then(function (data) { return { index: i, ok: true, data: data }; })
-          .catch(function (err) { return { index: i, ok: false, message: err.message || '解析失败，可重试' }; });
-      }));
+      var form = new FormData();
+      files.forEach(function (file) { form.append('files', file); });
+      return mutate(
+        'POST',
+        '/repositories/' + encodeURIComponent(repoId) + '/contents/files/batch',
+        form,
+        true
+      );
     }
     return delay(200).then(function () {
       return files.map(function (f, i) {
@@ -340,9 +352,110 @@
   }
 
   /* ---------- 审计 ---------- */
-  function getAudits(repoId) {
-    if (!MOCK) { return request('/repositories/' + encodeURIComponent(repoId) + '/audits'); }
+  function getAudits(repoId, params) {
+    if (!MOCK) { return request('/repositories/' + encodeURIComponent(repoId) + '/audits' + queryString(params)); }
     return delay(60).then(function () { return { records: [], total: 0, page: 1, size: 20, totalPages: 0 }; });
+  }
+
+  /* ---------- 管理员治理与审计 ---------- */
+  function getAdminRepos(params) {
+    params = params || {};
+    if (!MOCK) { return request('/admin/repositories' + queryString(params)); }
+    return delay(80).then(function () {
+      var kw = (params.keyword || '').trim().toLowerCase();
+      var list = DB.repositories.filter(function (r) {
+        return r.visibility === 'PUBLIC' && (!kw ||
+          r.name.toLowerCase().indexOf(kw) >= 0 ||
+          r.courseCode.toLowerCase().indexOf(kw) >= 0 ||
+          String(r.ownerUsername || '').toLowerCase().indexOf(kw) >= 0);
+      }).map(function (r) {
+        var rec = clone(r);
+        rec.contentCount = DB.contents.filter(function (c) {
+          return String(c.repositoryId) === String(r.id);
+        }).length;
+        return rec;
+      });
+      var page = Number(params.page || 1);
+      var size = Number(params.size || 10);
+      var start = (page - 1) * size;
+      return {
+        records: list.slice(start, start + size),
+        total: list.length,
+        page: page,
+        size: size,
+        totalPages: list.length ? Math.ceil(list.length / size) : 0
+      };
+    });
+  }
+
+  function getAdminRepo(id) {
+    if (!MOCK) { return request('/admin/repositories/' + encodeURIComponent(id)); }
+    return getAdminRepos({ size: 100 }).then(function (page) {
+      var repo = page.records.find(function (r) { return String(r.id) === String(id); });
+      if (!repo) { throw { type: 'not-found', status: 404, message: '无法访问该仓库，或你无权访问' }; }
+      return repo;
+    });
+  }
+
+  function getAdminContents(repoId, contentType) {
+    if (!MOCK) {
+      return request('/admin/repositories/' + encodeURIComponent(repoId) + '/contents' +
+        queryString({ contentType: contentType }));
+    }
+    return delay(60).then(function () {
+      return DB.contents.filter(function (c) {
+        return String(c.repositoryId) === String(repoId) &&
+          (!contentType || c.contentType === contentType);
+      }).map(clone);
+    });
+  }
+
+  function deleteAdminContent(id) {
+    if (!MOCK) { return mutate('DELETE', '/admin/contents/' + encodeURIComponent(id)); }
+    return delay(60).then(function () {
+      DB.contents = DB.contents.filter(function (c) { return String(c.id) !== String(id); });
+      return null;
+    });
+  }
+
+  function deleteAdminRepo(id) {
+    if (!MOCK) { return mutate('DELETE', '/admin/repositories/' + encodeURIComponent(id)); }
+    return delay(60).then(function () {
+      DB.contents = DB.contents.filter(function (c) { return String(c.repositoryId) !== String(id); });
+      DB.repositories = DB.repositories.filter(function (r) { return String(r.id) !== String(id); });
+      return null;
+    });
+  }
+
+  function getAdminAudits(params) {
+    if (!MOCK) { return request('/admin/repositories/audits' + queryString(params)); }
+    params = params || {};
+    return delay(60).then(function () {
+      var publicIds = DB.repositories.filter(function (r) {
+        return r.visibility === 'PUBLIC';
+      }).map(function (r) { return String(r.id); });
+      var list = (DB.auditLogs || []).filter(function (log) {
+        if (publicIds.indexOf(String(log.repositoryId)) < 0) { return false; }
+        if (params.repositoryId && String(log.repositoryId) !== String(params.repositoryId)) { return false; }
+        if (params.action && log.action !== params.action) { return false; }
+        if (params.operatorId && String(log.actorId) !== String(params.operatorId)) { return false; }
+        if (params.startTime && String(log.createdAt) < String(params.startTime)) { return false; }
+        if (params.endTime && String(log.createdAt) > String(params.endTime)) { return false; }
+        return true;
+      }).sort(function (a, b) {
+        return String(b.createdAt).localeCompare(String(a.createdAt));
+      }).map(clone);
+      var page = Number(params.page || 1);
+      var size = Number(params.size || 20);
+      var start = (page - 1) * size;
+      return {
+        records: list.slice(start, start + size),
+        total: list.length,
+        page: page,
+        size: size,
+        totalPages: list.length ? Math.ceil(list.length / size) : 0
+      };
+    });
   }
 
   /* ---------- 错题复盘（后端 learning_record 尚未实现，仅 mock） ---------- */
@@ -390,6 +503,9 @@
     deleteContent: deleteContent, uploadFiles: uploadFiles, reparseFile: reparseFile,
     getConversations: getConversations, createConversation: createConversation,
     getMessages: getMessages, askAI: askAI, getCitations: getCitations, getAudits: getAudits,
+    getAdminRepos: getAdminRepos, getAdminRepo: getAdminRepo,
+    getAdminContents: getAdminContents, deleteAdminContent: deleteAdminContent,
+    deleteAdminRepo: deleteAdminRepo, getAdminAudits: getAdminAudits,
     getMistakes: getMistakes, addMistake: addMistake, markReviewed: markReviewed
   };
 })();

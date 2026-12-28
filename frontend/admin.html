@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>管理端 · 内容治理 · CourseNest</title>
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<div id="shell"></div>
+<div class="app-shell">
+<aside id="sidebar" class="sidebar"></aside>
+<main class="main">
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">管理端 · 内容治理</h1>
+      <p class="page-sub">集中查看公开课程仓库及其内容，并复用现有治理接口删除违规内容。</p>
+    </div>
+    <a class="btn btn-ghost" href="audits.html">查看审计记录</a>
+  </div>
+
+  <div id="admin-msg" class="auth-err hidden"></div>
+
+  <div class="admin-layout">
+    <section class="admin-panel">
+      <div class="admin-panel-head">
+        <h3>公开课程仓库</h3>
+        <span class="side-tip" id="repo-total">加载中…</span>
+      </div>
+      <div class="admin-panel-body">
+        <div class="admin-toolbar">
+          <input class="search" id="repo-keyword" placeholder="搜索课程编号、名称或所有者">
+          <button class="btn btn-primary btn-sm" id="repo-search">搜索</button>
+          <button class="btn btn-ghost btn-sm" id="repo-reset">重置</button>
+        </div>
+      </div>
+      <div class="admin-table-wrap">
+        <table class="data-table">
+          <thead><tr>
+            <th class="compact">课程仓库</th>
+            <th class="compact">所有者</th>
+            <th class="compact">内容</th>
+          </tr></thead>
+          <tbody id="repo-rows">
+            <tr><td colspan="3" class="table-empty">加载中…</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="admin-panel-body">
+        <div class="pager" id="repo-pager"></div>
+      </div>
+    </section>
+
+    <section class="admin-panel">
+      <div class="admin-panel-head">
+        <div>
+          <h3 id="content-title">请选择仓库</h3>
+          <div class="side-tip" id="content-meta">从左侧选择公开仓库后查看其内容</div>
+        </div>
+        <button class="btn btn-danger btn-sm hidden" id="delete-repo">删除仓库</button>
+      </div>
+      <div class="admin-panel-body">
+        <div class="admin-toolbar">
+          <select class="search" id="content-type" style="max-width:180px">
+            <option value="">全部类型</option>
+            <option value="FILE">文件</option>
+            <option value="NOTE">笔记</option>
+            <option value="QUESTION">问题</option>
+          </select>
+          <button class="btn btn-ghost btn-sm" id="content-refresh">刷新内容</button>
+        </div>
+      </div>
+      <div class="admin-table-wrap">
+        <table class="data-table">
+          <thead><tr>
+            <th class="compact">类型</th>
+            <th class="compact">标题</th>
+            <th class="compact">作者</th>
+            <th class="compact">状态</th>
+            <th class="compact">操作</th>
+          </tr></thead>
+          <tbody id="content-rows">
+            <tr><td colspan="5" class="table-empty">请选择左侧仓库</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</main>
+</div>
+
+<script src="assets/js/mock-data.js"></script>
+<script src="assets/js/api.js"></script>
+<script src="assets/js/common.js"></script>
+<script>
+(function () {
+  'use strict';
+  UI.renderShell('admin.html');
+
+  var rows = document.getElementById('repo-rows');
+  var pager = document.getElementById('repo-pager');
+  var keywordInput = document.getElementById('repo-keyword');
+  var msg = document.getElementById('admin-msg');
+  var contentRows = document.getElementById('content-rows');
+  var contentType = document.getElementById('content-type');
+  var deleteRepoBtn = document.getElementById('delete-repo');
+
+  var page = 1;
+  var size = 10;
+  var keyword = '';
+  var selectedId = null;
+  var selectedRepo = null;
+  var contents = [];
+  var typeLabels = { FILE: '文件', NOTE: '笔记', QUESTION: '问题' };
+
+  function fmt(value) {
+    return String(value || '').slice(0, 16).replace('T', ' ');
+  }
+
+  function showMessage(text) {
+    msg.textContent = text || '';
+    msg.classList.toggle('hidden', !text);
+  }
+
+  function handleError(err) {
+    if (err && err.status === 403) { UI.goError('forbidden'); return; }
+    if (err && err.status === 404) { UI.goError('not-found'); return; }
+    showMessage(err && err.message ? err.message : '操作失败，请稍后重试');
+  }
+
+  function renderPager(data) {
+    var pages = Math.max(1, Number(data.totalPages || 0));
+    pager.innerHTML = '<span>共 ' + data.total + ' 个仓库 · 第 ' + page + ' / ' + pages + ' 页</span>' +
+      '<button class="btn btn-ghost" id="prev"' + (page <= 1 ? ' disabled' : '') + '>上一页</button>' +
+      '<button class="btn btn-ghost" id="next"' + (page >= pages ? ' disabled' : '') + '>下一页</button>';
+    var prev = document.getElementById('prev');
+    var next = document.getElementById('next');
+    if (prev) { prev.addEventListener('click', function () { if (page > 1) { page--; loadRepos(); } }); }
+    if (next) { next.addEventListener('click', function () { if (page < pages) { page++; loadRepos(); } }); }
+  }
+
+  function renderRepos(records) {
+    if (!records.length) {
+      rows.innerHTML = '<tr><td colspan="3" class="table-empty">没有符合条件的公开仓库</td></tr>';
+      return;
+    }
+    rows.innerHTML = records.map(function (repo) {
+      var active = String(repo.id) === String(selectedId);
+      return '<tr' + (active ? ' style="background:var(--mint)"' : '') + '>' +
+        '<td class="compact"><div class="repo-name">' + UI.esc(repo.name) + '</div>' +
+        '<div class="item-sub"><span class="repo-code">' + UI.esc(repo.courseCode) + '</span></div></td>' +
+        '<td class="compact">' + UI.esc(repo.ownerUsername) + '</td>' +
+        '<td class="compact"><strong>' + repo.contentCount + '</strong>' +
+        '<div><button class="btn btn-sm btn-ghost" data-repo="' + repo.id + '">治理内容</button></div></td>' +
+        '</tr>';
+    }).join('');
+  }
+
+  function loadRepos() {
+    showMessage('');
+    return API.getAdminRepos({ keyword: keyword, page: page, size: size }).then(function (data) {
+      document.getElementById('repo-total').textContent = '共 ' + data.total + ' 个公开仓库';
+      renderRepos(data.records || []);
+      renderPager(data);
+      var stillThere = selectedId && (data.records || []).some(function (r) {
+        return String(r.id) === String(selectedId);
+      });
+      if (stillThere) {
+        renderRepoTabs();
+      } else if ((data.records || []).length) {
+        selectRepo(data.records[0].id);
+      } else {
+        selectedId = null;
+        selectedRepo = null;
+        contents = [];
+        renderSelected();
+      }
+    }).catch(handleError);
+  }
+
+  function renderRepoTabs() {
+    var records = Array.prototype.slice.call(rows.querySelectorAll('[data-repo]'));
+    records.forEach(function (btn) {
+      var id = btn.getAttribute('data-repo');
+      var tr = btn.closest('tr');
+      if (tr) { tr.style.background = String(id) === String(selectedId) ? 'var(--mint)' : ''; }
+    });
+  }
+
+  function renderSelected() {
+    if (!selectedRepo) {
+      document.getElementById('content-title').textContent = '请选择仓库';
+      document.getElementById('content-meta').textContent = '从左侧选择公开仓库后查看其内容';
+      deleteRepoBtn.classList.add('hidden');
+      contentRows.innerHTML = '<tr><td colspan="5" class="table-empty">请选择左侧仓库</td></tr>';
+      return;
+    }
+    document.getElementById('content-title').textContent =
+      selectedRepo.courseCode + ' · ' + selectedRepo.name;
+    document.getElementById('content-meta').textContent =
+      '所有者：' + selectedRepo.ownerUsername + ' · 内容 ' + selectedRepo.contentCount +
+      ' 项 · 更新于 ' + fmt(selectedRepo.updatedAt);
+    deleteRepoBtn.classList.remove('hidden');
+    renderContents();
+  }
+
+  function renderContents() {
+    var filter = contentType.value;
+    var list = contents.filter(function (item) {
+      return !filter || item.contentType === filter;
+    });
+    if (!list.length) {
+      contentRows.innerHTML = '<tr><td colspan="5" class="table-empty">该仓库暂无可治理内容</td></tr>';
+      return;
+    }
+    contentRows.innerHTML = list.map(function (item) {
+      return '<tr>' +
+        '<td class="compact">' + UI.esc(typeLabels[item.contentType] || item.contentType) + '</td>' +
+        '<td class="compact"><a href="content-detail.html?id=' + item.id + '">' +
+        UI.esc(item.title) + '</a><div class="item-sub">' + UI.esc(item.originalName || '') + '</div></td>' +
+        '<td class="compact">' + UI.esc(item.authorUsername || '未知') + '</td>' +
+        '<td class="compact">' + (item.parseStatus ? UI.statusBadge(item.parseStatus) : '—') + '</td>' +
+        '<td class="compact"><div class="row-actions">' +
+        '<a class="btn btn-sm btn-ghost" href="content-detail.html?id=' + item.id + '">查看</a>' +
+        '<button class="btn btn-sm btn-danger" data-delete="' + item.id + '">删除</button>' +
+        '</div></td></tr>';
+    }).join('');
+  }
+
+  function loadContents(repoId) {
+    return API.getAdminContents(repoId).then(function (list) {
+      contents = list || [];
+      if (selectedRepo && String(selectedRepo.id) === String(repoId)) {
+        selectedRepo.contentCount = contents.length;
+      }
+      renderSelected();
+    }).catch(handleError);
+  }
+
+  function selectRepo(id) {
+    selectedId = id;
+    showMessage('');
+    Promise.all([API.getAdminRepo(id), API.getAdminContents(id)]).then(function (res) {
+      selectedRepo = res[0];
+      contents = res[1] || [];
+      selectedRepo.contentCount = contents.length;
+      renderRepoTabs();
+      renderSelected();
+    }).catch(handleError);
+  }
+
+  rows.addEventListener('click', function (event) {
+    var btn = event.target.closest('button[data-repo]');
+    if (btn) { selectRepo(btn.getAttribute('data-repo')); }
+  });
+
+  contentRows.addEventListener('click', function (event) {
+    var btn = event.target.closest('button[data-delete]');
+    if (!btn) { return; }
+    var id = btn.getAttribute('data-delete');
+    var item = contents.find(function (value) { return String(value.id) === String(id); });
+    UI.confirmDialog(
+      '删除公开内容',
+      '将删除“' + (item ? item.title : '该内容') + '”，删除后不再参与公开访问和 AI 检索。',
+      '确认删除',
+      true
+    ).then(function (ok) {
+      if (!ok) { return; }
+      API.deleteAdminContent(id).then(function () {
+        if (selectedId) { loadContents(selectedId); }
+        loadRepos();
+      }).catch(handleError);
+    });
+  });
+
+  deleteRepoBtn.addEventListener('click', function () {
+    if (!selectedRepo) { return; }
+    UI.confirmDialog(
+      '删除公开仓库',
+      '将删除整个“' + selectedRepo.name + '”及其内容，此操作会写入审计记录。',
+      '确认删除仓库',
+      true
+    ).then(function (ok) {
+      if (!ok) { return; }
+      API.deleteAdminRepo(selectedRepo.id).then(function () {
+        selectedId = null;
+        selectedRepo = null;
+        contents = [];
+        page = 1;
+        renderSelected();
+        loadRepos();
+      }).catch(handleError);
+    });
+  });
+
+  document.getElementById('repo-search').addEventListener('click', function () {
+    keyword = keywordInput.value.trim();
+    page = 1;
+    loadRepos();
+  });
+  document.getElementById('repo-reset').addEventListener('click', function () {
+    keywordInput.value = '';
+    keyword = '';
+    page = 1;
+    loadRepos();
+  });
+  keywordInput.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter') { document.getElementById('repo-search').click(); }
+  });
+  contentType.addEventListener('change', renderContents);
+  document.getElementById('content-refresh').addEventListener('click', function () {
+    if (selectedId) { loadContents(selectedId); }
+  });
+
+  API.getCurrentUser().then(function (me) {
+    if (!me || me.role !== 'ADMIN') {
+      UI.goError('forbidden');
+      return;
+    }
+    loadRepos();
+  }).catch(handleError);
+})();
+</script>
+</body>
+</html>

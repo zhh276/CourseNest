@@ -19,6 +19,8 @@ frontend/
 ├── ai-chat.html            课程内 AI 问答（LF-S09）
 ├── conversations.html      个人对话记录（S10）
 ├── mistakes.html           错题复盘（仅前端演示，后端 learning_record 待实现）
+├── admin.html              管理员内容治理（公开仓库、内容删除、仓库删除）
+├── audits.html             管理员审计查询（筛选、分页、变更详情）
 ├── error.html              错误状态（05-异常状态 / S13）
 ├── assets/
 │   ├── css/style.css       全站样式规范与通用组件
@@ -64,7 +66,7 @@ Spring Boot 会直接读取项目根目录下的 `frontend` 文件夹，修改�
 
 ```js
 var API_BASE = '/api';
-var MOCK = true;   // true = 演示数据；false = 调用 dev 真实后端
+var MOCK = false;  // true = 演示数据；false = 调用 dev 真实后端
 ```
 
 后端启动后改为 `false` 即可联调。所有响应统一解包 `ApiResponse.data`（`code = "OK"`）；所有写操作先请求 `GET /api/auth/csrf`，再以 `headerName: token` 发送（包括 `/api/auth/login`、`/api/auth/register`）。
@@ -86,13 +88,17 @@ var MOCK = true;   // true = 演示数据；false = 调用 dev 真实后端
 | `getContent(id)` | `GET /api/contents/{id}` | 已实现 |
 | `createContent(repoId, data)` | `POST /api/repositories/{id}/contents`（`NOTE`/`QUESTION`） | 已实现 |
 | `updateContent(id, data)` / `deleteContent(id)` | `PUT`/`DELETE /api/contents/{id}` | 已实现 |
-| `uploadFiles(repoId, files)` | `POST /api/repositories/{id}/contents/files`（multipart） | 已实现 |
+| `uploadFiles(repoId, files)` | `POST /api/repositories/{id}/contents/files/batch`（multipart `files`，最多 10 个） | 已实现 |
 | `reparseFile(repoId, contentId)` | `POST /api/repositories/{id}/contents/{contentId}/reparse` | 已实现 |
 | `getConversations(repoId)` / `createConversation(repoId, title)` | `GET`/`POST /api/repositories/{id}/ai/conversations` | 已实现 |
 | `getMessages(repoId, cid)` | `GET /api/repositories/{id}/ai/conversations/{cid}/messages` | 已实现 |
 | `askAI(repoId, cid, q)` | `POST /api/repositories/{id}/ai/conversations/{cid}/ask` | 已实现 |
 | `getCitations(repoId, mid)` | `GET /api/repositories/{id}/ai/messages/{mid}/citations` | 已实现 |
 | `getAudits(repoId)` | `GET /api/repositories/{id}/audits` | 已实现 |
+| `getAdminRepos(params)` / `getAdminRepo(id)` | `GET /api/admin/repositories` / `GET /api/admin/repositories/{id}` | 已实现 |
+| `getAdminContents(repoId, type)` | `GET /api/admin/repositories/{id}/contents` | 已实现 |
+| `deleteAdminContent(id)` / `deleteAdminRepo(id)` | `DELETE /api/admin/contents/{id}` / `DELETE /api/admin/repositories/{id}` | 已实现 |
+| `getAdminAudits(params)` | `GET /api/admin/repositories/audits` | 已实现 |
 | `getMistakes()` / `addMistake()` / `markReviewed()` | 错题复盘 | 后端 `learning_record` 待实现，当前仅 mock |
 
 ## 字段与枚举约定（对齐 dev 后端 DTO）
@@ -115,11 +121,13 @@ var MOCK = true;   // true = 演示数据；false = 调用 dev 真实后端
 
 ## 已完成校验
 
-- 静态校验：10 个 HTML 内联脚本、3 个 JS 文件、本地资源引用、`API.*` 调用、camelCase 字段命名，0 错误。
-- 接口层模拟测试：MOCK 模式 + 真实后端 fetch 桩共 14 项通过（含 CSRF 头、ApiResponse 解包、403/404 区分、`updateRepo` 字段合并）。
+- 静态校验：12 个 HTML 内联脚本、3 个 JS 文件语法校验通过。
+- 管理端与审计页已使用 Edge 无头浏览器在 Mock 模式完成渲染检查；对应管理 API 由后端自动化测试覆盖。
+- 新增管理端、审计筛选和批量上传的 API 路径、CSRF 头及 FormData 契约通过 Node 模拟请求校验。
+- 批量上传边界已由后端测试覆盖：10/11 个文件边界、单文件失败隔离、单仓库 500MB 精确边界。
 
 ## 已知边界
 
 - 错题复盘（P8）仅前端 mock；后端 `learning_record` 建表并对齐后可切真实接口。
-- 已按 Figma「04-高保真原型」「05-异常状态」完整文案校准各页面；管理端课程列表（S11）与审计记录（S12）属成员 A 范围，成员 C 不实现，仅管理员顶栏展示「管理员入口」。
-- 端到端测试 T01–T22 已在 `TEST-CHECKLIST.md` 就绪，需在浏览器中手动走查。
+- 管理端页面只对管理员开放；服务端权限由 `/api/admin/**` 强制校验，前端隐藏不作为安全边界。
+- 端到端测试 T01–T22 的执行状态见 `doc/E2E测试结果.md`。

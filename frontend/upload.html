@@ -126,7 +126,7 @@
     if (!pending.length) { return; }
     btnStart.disabled = true;
     btnStart.textContent = '上传中…';
-    // POST /api/repositories/{id}/contents/files，逐个上传，单文件失败不阻塞
+    // POST /api/repositories/{id}/contents/files/batch，后端逐文件处理，单文件失败不阻塞
     API.uploadFiles(select.value, pending).then(function (results) {
       results.forEach(function (r) {
         var i = r.index;
