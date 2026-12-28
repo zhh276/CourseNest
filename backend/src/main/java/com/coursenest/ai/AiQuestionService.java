@@ -148,11 +148,13 @@ public class AiQuestionService {
         StringBuilder answer = new StringBuilder("根据当前仓库资料：\n");
         for (int index = 0; index < hits.size(); index++) {
             RepositoryRetriever.Hit hit = hits.get(index);
-            answer.append("\n[").append(index + 1).append("] ")
-                    .append(abbreviate(hit.text(), 300));
+            String source = hit.fileName() == null ? "未知文件" : hit.fileName();
             if (hit.position() != null && !hit.position().isBlank()) {
-                answer.append("\n（来源位置：").append(hit.position()).append("）");
+                source += "（" + hit.position() + "）";
             }
+            answer.append("\n[").append(index + 1).append("] ")
+                    .append(source).append("：")
+                    .append(RepositoryRetriever.excerpt(hit.text(), 300, hit.matchedTerms()));
         }
         return answer.toString();
     }
@@ -162,28 +164,15 @@ public class AiQuestionService {
     ) {
         List<CitationResponse> responses = new ArrayList<>(hits.size());
         for (RepositoryRetriever.Hit hit : hits) {
-            String quote = hit.text() == null
-                    ? ""
-                    : abbreviate(hit.text().replace('\n', ' '), 120);
             responses.add(new CitationResponse(
                     hit.chunkId(),
                     hit.fileName(),
                     hit.uploader(),
                     hit.position(),
-                    quote
+                    RepositoryRetriever.excerpt(hit.text(), 120, hit.matchedTerms())
             ));
         }
         return responses;
-    }
-
-    private static String abbreviate(String text, int max) {
-        if (text == null) {
-            return "";
-        }
-        String oneLine = text.replace('\n', ' ').trim();
-        return oneLine.length() <= max
-                ? oneLine
-                : oneLine.substring(0, max) + "…";
     }
 
     private ApiException messageNotFound() {
