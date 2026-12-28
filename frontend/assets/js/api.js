@@ -6,6 +6,25 @@
   var API_BASE = '/api';
   var MOCK = true;
   var DB = window.MOCK;
+  var MOCK_USER_KEY = 'coursenest_mock_user_id';
+
+  // MOCK 模式下用 sessionStorage 保持演示数据（登录态与写操作），关闭标签页即失效
+  var MOCK_DB_KEY = 'coursenest_mock_db';
+  try {
+    var savedDb = sessionStorage.getItem(MOCK_DB_KEY);
+    if (savedDb) {
+      var parsed = JSON.parse(savedDb);
+      Object.keys(parsed).forEach(function (k) { DB[k] = parsed[k]; });
+    } else {
+      var savedUid = sessionStorage.getItem(MOCK_USER_KEY);
+      if (savedUid && DB.users[savedUid]) { DB.currentUserId = Number(savedUid); }
+    }
+  } catch (e) { /* 无存储权限时退回默认演示数据 */ }
+
+  function saveMockDb() {
+    if (!MOCK) { return; }
+    try { sessionStorage.setItem(MOCK_DB_KEY, JSON.stringify(DB)); } catch (e) {}
+  }
 
   function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -75,6 +94,7 @@
       var found = Object.keys(DB.users).map(function (k) { return DB.users[k]; })
         .find(function (u) { return u.username === username; });
       DB.currentUserId = found.id;
+      try { sessionStorage.setItem(MOCK_USER_KEY, String(found.id)); } catch (e) {}
       return { id: found.id, username: found.username, role: found.role };
     });
   }
@@ -92,12 +112,14 @@
       DB.users[String(newId)] = { id: newId, username: username, role: 'STUDENT' };
       DB.passwords[username] = password;
       DB.currentUserId = newId;
+      try { sessionStorage.setItem(MOCK_USER_KEY, String(newId)); } catch (e) {}
       return { id: newId, username: username, role: 'STUDENT' };
     });
   }
 
   function logout() {
     if (!MOCK) { return mutate('POST', '/auth/logout'); }
+    try { sessionStorage.removeItem(MOCK_USER_KEY); } catch (e) {}
     return delay(50).then(function () { return null; });
   }
 
@@ -380,7 +402,7 @@
     });
   }
 
-  window.API = {
+  var API = {
     MOCK: MOCK,
     getCurrentUser: getCurrentUser, login: login, register: register, logout: logout,
     getRepos: getRepos, getRepo: getRepo, createRepo: createRepo, updateRepo: updateRepo,
@@ -392,4 +414,23 @@
     getMessages: getMessages, askAI: askAI, getCitations: getCitations, getAudits: getAudits,
     getMistakes: getMistakes, addMistake: addMistake, markReviewed: markReviewed
   };
+
+  // 统一持久化 MOCK 写操作，使刷新页面后改动仍保留（真实后端模式不受影响）
+  if (MOCK) {
+    Object.keys(API).forEach(function (key) {
+      if (typeof API[key] !== 'function') { return; }
+      var fn = API[key];
+      API[key] = function () {
+        var res = fn.apply(null, arguments);
+        if (res && typeof res.then === 'function') {
+          return res.then(function (v) { saveMockDb(); return v; },
+                          function (e) { saveMockDb(); throw e; });
+        }
+        saveMockDb();
+        return res;
+      };
+    });
+  }
+
+  window.API = API;
 })();

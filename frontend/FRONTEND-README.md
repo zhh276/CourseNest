@@ -99,9 +99,11 @@ var MOCK = true;   // true = 演示数据；false = 调用 dev 真实后端
 
 - 静态校验：10 个 HTML 内联脚本、3 个 JS 文件、本地资源引用、`API.*` 调用、camelCase 字段命名，0 错误。
 - 接口层模拟测试：MOCK 模式 + 真实后端 fetch 桩共 14 项通过（含 CSRF 头、ApiResponse 解包、403/404 区分、`updateRepo` 字段合并）。
+- 端到端验收：真实浏览器（Edge + Playwright）在 MOCK 模式逐条走查 T01–T22，22/22 通过，页面零 JS 报错；详见 `TEST-CHECKLIST.md`。
+- MOCK 演示数据的登录态与写操作通过 `sessionStorage` 持久化，刷新页面不丢失，关闭标签页恢复初始数据。
 
 ## 已知边界
 
 - 错题复盘（P8）仅前端 mock；后端 `learning_record` 建表并对齐后可切真实接口。
 - 已按 Figma「04-高保真原型」「05-异常状态」完整文案校准各页面；管理端课程列表（S11）与审计记录（S12）属成员 A 范围，成员 C 不实现，仅管理员顶栏展示「管理员入口」。
-- 端到端测试 T01–T22 已在 `TEST-CHECKLIST.md` 就绪，需在浏览器中手动走查。
+- 端到端测试 T01–T22 已在 MOCK 模式全部通过（真实后端联调需将 `MOCK` 改为 `false` 后按同一清单复跑）。

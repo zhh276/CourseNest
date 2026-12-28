@@ -83,5 +83,6 @@ P3 仓库列表 ──点击卡片──▶ P4 仓库详情
 
 ## 六、当前进度与待办
 
-- 已完成：按 Figma「04-高保真原型」「05-异常状态」全部文案与结构校准 10 个页面；静态校验（JS/内联脚本/资源引用/API 引用/字段命名）与接口层模拟测试 14 项通过。
-- 待办：浏览器内端到端走查 T01–T22；收到 GitHub PAT 后通过 API 提交 `feature/member-c-frontend-integration` 并建 PR 到 `dev`。
+- 已完成：按 Figma「04-高保真原型」「05-异常状态」全部文案与结构校准 10 个页面；静态校验（JS/内联脚本/资源引用/API 引用/字段命名）0 错误；接口层模拟测试 14/14 通过；真实浏览器端到端验收 T01–T22 全部通过（22/22，零 JS 报错）。
+- 已完成：通过 GitHub API 基于最新 `dev` 创建 `feature/member-c-frontend-integration` 并提交 PR #1（`→ dev`），仅含 `frontend/` 改动。
+- 待办：PR #1 走查后合并到 `dev`；后端联调（`MOCK = false`）按 `TEST-CHECKLIST.md` 复跑。
