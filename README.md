@@ -1,6 +1,6 @@
-# CourseNest 后端
+# CourseNest
 
-CourseNest 是一个面向校园课程的仓库协作平台。本仓库当前包含后端服务、数据库结构和迁移脚本。
+CourseNest 是一个面向校园课程的仓库协作平台。本仓库包含后端服务、数据库结构、静态前端和迁移脚本。
 
 ## 已实现功能
 
@@ -14,9 +14,12 @@ CourseNest 是一个面向校园课程的仓库协作平台。本仓库当前包
 - 仓库创建、更新、可见性切换、编号修改和删除的审计记录。
 - 管理员公开仓库审计列表和所有者本人仓库审计查询，支持筛选、分页。
 - 管理员公开课程列表，以及集中的改名、改编号、内容查看/删除和仓库删除接口。
+- PDF/DOCX/PPTX 文件上传、文本解析、切块与重新解析。
+- 基于当前仓库资料的抽取式 AI 问答、引用出处和个人对话记录。
+- 本地联调时由后端托管 `frontend` 静态页面，前端默认调用真实 API。
 - H2 自动化测试和可选的本地 MySQL 集成测试。
 
-以下模块尚未完成：文件上传下载、B 侧 AI 检索与模型调用和 Docker 部署。
+以下模块尚未完成：真实大模型与 Embedding、知识点和错题学习记录、管理端与审计前端页面、Docker 部署。
 
 ## 技术栈
 
@@ -44,8 +47,10 @@ CourseNest 是一个面向校园课程的仓库协作平台。本仓库当前包
 │   ├── 数据字典.md
 │   └── migrations/          # 增量迁移脚本
 ├── doc/
-│   └── permissions.md       # 权限规则说明
-└── frontend/                # 成员 C 前端静态原型（原生 HTML/CSS/JS）
+│   ├── permissions.md       # 权限规则说明
+│   ├── 整体进度.md          # 当前功能进度与缺口
+│   └── E2E测试结果.md       # T01-T22 状态与阻塞原因
+└── frontend/                # 原生 HTML/CSS/JS 前端
     ├── index.html           # 仓库首页
     ├── FRONTEND-README.md   # 前端对接与运行说明
     ├── PAGES.md             # 页面结构清单
@@ -53,7 +58,7 @@ CourseNest 是一个面向校园课程的仓库协作平台。本仓库当前包
     └── assets/              # 样式与预留接口层（mock / 真实后端可切换）
 ```
 
-前端原型详见 `frontend/FRONTEND-README.md`：直接用浏览器打开 `frontend/index.html` 即可演示；`assets/js/api.js` 顶部的 `MOCK` 开关可切换演示数据与真实后端接口。
+前端说明详见 `frontend/FRONTEND-README.md`。本地联调时启动后端并访问 `http://localhost:8080/index.html`；`assets/js/api.js` 顶部的 `MOCK` 开关可切换演示数据与真实后端接口，当前默认值为 `false`。
 
 ## 本地运行
 
@@ -101,6 +106,7 @@ cd backend
 
 - 健康检查：`http://localhost:8080/api/health`
 - Swagger UI：`http://localhost:8080/swagger-ui.html`
+- 前端页面：`http://localhost:8080/index.html`
 
 ## 接口概览
 
