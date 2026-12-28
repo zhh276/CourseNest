@@ -78,12 +78,13 @@ public class DocumentTextExtractor {
             PDFTextStripper stripper = new PDFTextStripper();
             stripper.setSortByPosition(true);
             int pages = document.getNumberOfPages();
+            // 一次性抽取全文再按分页符拆分：逐页调用 getText 会让 PDFBox 每页重复遍历整份文档，
+            // 页数越多开销呈平方增长，直接影响「十页以内中位数 ≤ 2 分钟」的解析指标。
+            String[] pageTexts = stripper.getText(document).split("\f", -1);
             List<TextBlock> blocks = new ArrayList<>();
             int chars = 0;
             for (int page = 1; page <= pages; page++) {
-                stripper.setStartPage(page);
-                stripper.setEndPage(page);
-                String text = stripper.getText(document).trim();
+                String text = page <= pageTexts.length ? pageTexts[page - 1].trim() : "";
                 chars += text.length();
                 blocks.add(new TextBlock(text, "PAGE_TEXT", "", "第 " + page + " 页"));
             }

@@ -5,6 +5,7 @@ import com.coursenest.ai.entity.DocumentChunk;
 import com.coursenest.ai.mapper.DocumentChunkMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -34,17 +35,26 @@ public class DocumentIndexService {
 
     public record IndexOutcome(String status, String message, int chunkCount) {}
 
-    /** 解析文件并把切块写入数据库；返回写入后的状态与说明，由调用方更新 contents.parse_status。 */
+    /**
+     * 解析文件并把切块写入数据库；返回写入后的状态与说明，由调用方更新 contents.parse_status。
+     *
+     * <p>幂等保护：先清理该内容已有切块再写入，事务内完成，避免重复索引或重解析产生重复切块；
+     * 解析失败时不保留旧块，与 FAILED 状态一致。</p>
+     */
+    @Transactional
     public IndexOutcome index(Path storedFile, String originalName, Long contentId) {
         DocumentTextExtractor.ExtractResult result = extractor.extract(storedFile, originalName);
         if (!result.success()) {
+            deleteChunksOf(contentId);
             return new IndexOutcome("FAILED", result.message(), 0);
         }
         if (result.emptyText() || result.blocks().isEmpty()) {
+            deleteChunksOf(contentId);
             return new IndexOutcome("FAILED", "未抽取到文本，疑似扫描件，需 OCR 后重试", 0);
         }
 
         List<TextChunker.Chunk> chunks = chunker.chunk(result.blocks());
+        deleteChunksOf(contentId);
         for (TextChunker.Chunk chunk : chunks) {
             DocumentChunk entity = new DocumentChunk();
             entity.setContentId(contentId);
