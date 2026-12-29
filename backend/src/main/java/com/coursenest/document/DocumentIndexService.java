@@ -35,7 +35,11 @@ public class DocumentIndexService {
         this.chunkMapper = chunkMapper;
     }
 
-    public record IndexOutcome(String status, String message, int chunkCount) {}
+    /** 预览正文上限，避免超大文件把单个 API 响应撑爆；切块表中始终保留全量文本。 */
+    private static final int MAX_PREVIEW_LENGTH = 200_000;
+
+    /** message 为解析统计/失败原因；bodyText 为可供原文预览的抽取正文。 */
+    public record IndexOutcome(String status, String message, int chunkCount, String bodyText) {}
 
     /**
      * 解析文件并把切块写入数据库；返回写入后的状态与说明，由调用方更新 contents.parse_status。
@@ -48,13 +52,15 @@ public class DocumentIndexService {
         DocumentTextExtractor.ExtractResult result = extractor.extract(storedFile, originalName);
         if (!result.success()) {
             deleteChunksOf(contentId);
-            return new IndexOutcome("FAILED", result.message(), 0);
+            return new IndexOutcome("FAILED", result.message(), 0, result.message());
         }
         if (result.emptyText() || result.blocks().isEmpty()) {
+            String message = "未抽取到文本，疑似扫描件，需 OCR 后重试";
             deleteChunksOf(contentId);
-            return new IndexOutcome("FAILED", "未抽取到文本，疑似扫描件，需 OCR 后重试", 0);
+            return new IndexOutcome("FAILED", message, 0, message);
         }
 
+        String bodyText = joinPreviewText(result.blocks());
         List<TextChunker.Chunk> chunks = chunker.chunk(result.blocks());
         deleteChunksOf(contentId);
         for (TextChunker.Chunk chunk : chunks) {
@@ -65,7 +71,27 @@ public class DocumentIndexService {
             entity.setEmbedding(null); // 由成员A 的模型网关异步填充
             chunkMapper.insert(entity);
         }
-        return new IndexOutcome("SUCCESS", result.message(), chunks.size());
+        return new IndexOutcome("SUCCESS", result.message(), chunks.size(), bodyText);
+    }
+
+    /** 按抽取顺序拼接正文，供内容详情页「原文预览」展示；失败时 bodyText 保留失败原因。 */
+    private static String joinPreviewText(List<DocumentTextExtractor.TextBlock> blocks) {
+        StringBuilder builder = new StringBuilder();
+        for (DocumentTextExtractor.TextBlock block : blocks) {
+            String text = block.text();
+            if (text == null || text.isBlank()) continue;
+            if (builder.length() + text.length() + 1 > MAX_PREVIEW_LENGTH) {
+                int remain = MAX_PREVIEW_LENGTH - builder.length();
+                if (remain > 0) {
+                    if (builder.length() > 0) builder.append('\n');
+                    builder.append(text, 0, Math.min(remain, text.length()));
+                }
+                return builder + "\n…（原文较长，已截断预览；完整内容见切块与下载）";
+            }
+            if (builder.length() > 0) builder.append('\n');
+            builder.append(text);
+        }
+        return builder.toString();
     }
 
     /** 删除某个内容下的所有切块，供软删除 / 重新解析使用。 */

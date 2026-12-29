@@ -170,7 +170,7 @@ public class RepositoryFileService {
                     content.getId()
             );
             content.setParseStatus(outcome.status());
-            content.setBodyText(outcome.message());
+            content.setBodyText(outcome.bodyText());
             content.setUpdatedAt(LocalDateTime.now());
             contentMapper.updateById(content);
 

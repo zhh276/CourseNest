@@ -236,6 +236,9 @@ class AiRefinementIntegrationTest {
                         .with(csrf()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.parseStatus").value("SUCCESS"))
+                .andExpect(jsonPath("$.data.bodyText", org.hamcrest.Matchers.containsString(heading)))
+                .andExpect(jsonPath("$.data.bodyText",
+                        org.hamcrest.Matchers.not(org.hamcrest.Matchers.startsWith("抽取 "))))
                 .andReturn();
         return objectMapper.readTree(result.getResponse().getContentAsString())
                 .path("data").path("id").asLong();
