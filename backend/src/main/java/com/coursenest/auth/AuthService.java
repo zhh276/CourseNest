@@ -87,11 +87,19 @@ public class AuthService {
             HttpServletRequest servletRequest,
             HttpServletResponse servletResponse
     ) {
+        String username = request.username().trim();
+        Long existingUsers = userMapper.selectCount(
+                Wrappers.<User>lambdaQuery().eq(User::getUsername, username)
+        );
+        if (existingUsers == 0) {
+            throw userNotFound();
+        }
+
         Authentication authentication;
         try {
             authentication = authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(
-                            request.username().trim(),
+                            username,
                             request.password()
                     )
             );
@@ -143,5 +151,9 @@ public class AuthService {
 
     private ApiException invalidCredentials() {
         return new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "账号或密码错误");
+    }
+
+    private ApiException userNotFound() {
+        return new ApiException(HttpStatus.UNAUTHORIZED, "USER_NOT_FOUND", "请先注册");
     }
 }

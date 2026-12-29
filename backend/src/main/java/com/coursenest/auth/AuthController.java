@@ -33,8 +33,18 @@ public class AuthController {
 
     @Operation(summary = "注册学生账号")
     @PostMapping("/register")
-    public ApiResponse<CurrentUserResponse> register(@Valid @RequestBody RegisterRequest request) {
-        return ApiResponse.success(authService.register(request));
+    public ApiResponse<CurrentUserResponse> register(
+            @Valid @RequestBody RegisterRequest request,
+            HttpServletRequest servletRequest,
+            HttpServletResponse servletResponse
+    ) {
+        CurrentUserResponse registered = authService.register(request);
+        authService.login(
+                new LoginRequest(request.username(), request.password()),
+                servletRequest,
+                servletResponse
+        );
+        return ApiResponse.success(registered);
     }
 
     @Operation(summary = "登录")

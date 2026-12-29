@@ -30,7 +30,30 @@
         return r.text().then(function (text) {
           var body = null;
           try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
-          if (r.status === 401) { throw { type: 'unauthorized', status: 401, message: '请先登录' }; }
+          if (r.status === 401) {
+            var authCode = body && body.code;
+            if (authCode === 'USER_NOT_FOUND') {
+              throw {
+                type: 'user-not-found',
+                status: 401,
+                code: authCode,
+                message: (body && body.message) || '请先注册'
+              };
+            }
+            if (authCode === 'INVALID_CREDENTIALS') {
+              throw {
+                type: 'auth-failed',
+                status: 401,
+                code: authCode,
+                message: (body && body.message) || '账号或密码错误'
+              };
+            }
+            throw {
+              type: 'unauthorized',
+              status: 401,
+              message: (body && body.message) || '请先登录'
+            };
+          }
           // 对齐 doc/permissions.md v1.1：不可读取/不存在统一 404；可读但不可操作或 CSRF 失败返回 403
           if (r.status === 404) {
             throw { type: 'not-found', status: 404, message: '无法访问该仓库，或你无权访问' };

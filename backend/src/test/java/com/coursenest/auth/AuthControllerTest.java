@@ -82,6 +82,22 @@ class AuthControllerTest {
     }
 
     @Test
+    void registerCreatesAuthenticatedSession() throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/auth/register")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(registerJson("student03", "Password123")))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        MockHttpSession session = (MockHttpSession) result.getRequest().getSession(false);
+        assertThat(session).isNotNull();
+        mockMvc.perform(get("/api/auth/me").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.username").value("student03"));
+    }
+
+    @Test
     void duplicateUsernameIsRejectedWithoutUserInformation() throws Exception {
         register("student01", "Password123");
 
@@ -194,6 +210,17 @@ class AuthControllerTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"))
                 .andExpect(jsonPath("$.message").value("账号或密码错误"));
+    }
+
+    @Test
+    void loginWithUnknownAccountPromptsRegistration() throws Exception {
+        mockMvc.perform(post("/api/auth/login")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson("nobody01", "Password123")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"))
+                .andExpect(jsonPath("$.message").value("请先注册"));
     }
 
     @Test
