@@ -42,3 +42,15 @@ springdoc:
     path: /v3/api-docs
   swagger-ui:
     path: /swagger-ui.html
+
+# 成员B 真实大模型调用（OpenAI 兼容协议，默认 DeepSeek）
+# 密钥只通过环境变量 COURSENEST_AI_API_KEY 注入，不写入源码或提交 Git
+coursenest:
+  ai:
+    base-url: ${COURSENEST_AI_BASE_URL:https://api.deepseek.com/v1}
+    api-key: ${COURSENEST_AI_API_KEY:}
+    model: ${COURSENEST_AI_MODEL:deepseek-chat}
+    temperature: ${COURSENEST_AI_TEMPERATURE:0.2}
+    connect-timeout-ms: ${COURSENEST_AI_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${COURSENEST_AI_READ_TIMEOUT_MS:20000}
+    max-retries: ${COURSENEST_AI_MAX_RETRIES:2}
