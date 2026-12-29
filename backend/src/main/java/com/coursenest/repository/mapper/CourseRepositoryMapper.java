@@ -44,6 +44,10 @@ public interface CourseRepositoryMapper extends BaseMapper<CourseRepository> {
                      FROM repository_contents c
                      WHERE c.repository_id = r.id
                        AND c.deleted_at IS NULL
+                       AND (
+                         c.parse_status IS NULL
+                         OR c.parse_status != 'FAILED'
+                       )
                    ) AS content_count,
                    r.created_at,
                    r.updated_at
@@ -81,6 +85,10 @@ public interface CourseRepositoryMapper extends BaseMapper<CourseRepository> {
                      FROM repository_contents c
                      WHERE c.repository_id = r.id
                        AND c.deleted_at IS NULL
+                       AND (
+                         c.parse_status IS NULL
+                         OR c.parse_status != 'FAILED'
+                       )
                    ) AS content_count,
                    r.created_at,
                    r.updated_at

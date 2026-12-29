@@ -13,7 +13,6 @@ import com.coursenest.content.entity.RepositoryContent;
 import com.coursenest.content.entity.RepositoryFile;
 import com.coursenest.content.mapper.RepositoryContentMapper;
 import com.coursenest.content.mapper.RepositoryFileMapper;
-import com.coursenest.document.DocumentIndexService;
 import com.coursenest.repository.entity.CourseRepository;
 import com.coursenest.user.entity.User;
 import com.coursenest.user.mapper.UserMapper;
@@ -43,22 +42,19 @@ public class RepositoryContentService {
     private final UserMapper userMapper;
     private final AuditService auditService;
     private final RepositoryFileMapper fileMapper;
-    private final DocumentIndexService documentIndexService;
 
     public RepositoryContentService(
             RepositoryContentMapper contentMapper,
             ContentAccessService accessService,
             UserMapper userMapper,
             AuditService auditService,
-            RepositoryFileMapper fileMapper,
-            DocumentIndexService documentIndexService
+            RepositoryFileMapper fileMapper
     ) {
         this.contentMapper = contentMapper;
         this.accessService = accessService;
         this.userMapper = userMapper;
         this.auditService = auditService;
         this.fileMapper = fileMapper;
-        this.documentIndexService = documentIndexService;
     }
 
     /**
@@ -122,7 +118,11 @@ public class RepositoryContentService {
 
         LambdaQueryWrapper<RepositoryContent> query = Wrappers.<RepositoryContent>lambdaQuery()
                 .eq(RepositoryContent::getRepositoryId, repositoryId)
-                .isNull(RepositoryContent::getDeletedAt);
+                .isNull(RepositoryContent::getDeletedAt)
+                .and(wrapper -> wrapper
+                        .isNull(RepositoryContent::getParseStatus)
+                        .or()
+                        .ne(RepositoryContent::getParseStatus, "FAILED"));
         if (filterType != null) {
             query.eq(RepositoryContent::getContentType, filterType.name());
         }
@@ -234,8 +234,6 @@ public class RepositoryContentService {
         if (updatedRows != 1) {
             throw contentNotFound();
         }
-        documentIndexService.deleteChunksOf(content.getId());
-
         auditService.recordContentAction(
                 context.repository(),
                 content,

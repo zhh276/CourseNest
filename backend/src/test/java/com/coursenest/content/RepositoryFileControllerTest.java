@@ -112,7 +112,7 @@ class RepositoryFileControllerTest {
     }
 
     @Test
-    @DisplayName("重新解析、删除内容会同步刷新和清理检索切块")
+    @DisplayName("重新解析刷新切块，软删除保留历史切块但禁止下载")
     void reparseAndDeleteMaintainChunks() throws Exception {
         MockHttpSession owner = registerAndLogin("owner01");
         long repositoryId = createRepository(owner, "公开课程", "FILE102", "PUBLIC");
@@ -144,7 +144,12 @@ class RepositoryFileControllerTest {
                 "SELECT COUNT(*) FROM document_chunks WHERE content_id = ?",
                 Long.class,
                 contentId
-        )).isZero();
+        )).isGreaterThan(0);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT deleted_at IS NOT NULL FROM repository_contents WHERE id = ?",
+                Boolean.class,
+                contentId
+        )).isTrue();
         mockMvc.perform(get(
                         "/api/repositories/{repositoryId}/contents/{contentId}/download",
                         repositoryId,
@@ -152,6 +157,85 @@ class RepositoryFileControllerTest {
                 ).session(owner))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("CONTENT_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("已被AI引用的内容仍可软删除且不会破坏引用记录")
+    void deletingCitedContentDoesNotBreakCitationForeignKey() throws Exception {
+        MockHttpSession owner = registerAndLogin("owner01");
+        long repositoryId = createRepository(
+                owner,
+                "公开课程",
+                "FILE109",
+                "PUBLIC"
+        );
+        long contentId = uploadDocx(
+                owner,
+                repositoryId,
+                "已引用资料.docx",
+                createDocx("牛顿第二定律", "合外力等于质量乘加速度。")
+        );
+        long chunkId = jdbcTemplate.queryForObject(
+                "SELECT MIN(id) FROM document_chunks WHERE content_id = ?",
+                Long.class,
+                contentId
+        );
+        long userId = jdbcTemplate.queryForObject(
+                "SELECT id FROM users WHERE username = 'owner01'",
+                Long.class
+        );
+        jdbcTemplate.update(
+                """
+                INSERT INTO ai_conversations(repository_id, user_id, title)
+                VALUES (?, ?, '历史引用')
+                """,
+                repositoryId,
+                userId
+        );
+        long conversationId = jdbcTemplate.queryForObject(
+                "SELECT MAX(id) FROM ai_conversations WHERE repository_id = ?",
+                Long.class,
+                repositoryId
+        );
+        jdbcTemplate.update(
+                """
+                INSERT INTO ai_messages(conversation_id, role, content)
+                VALUES (?, 'ASSISTANT', '依据资料回答')
+                """,
+                conversationId
+        );
+        long messageId = jdbcTemplate.queryForObject(
+                "SELECT MAX(id) FROM ai_messages WHERE conversation_id = ?",
+                Long.class,
+                conversationId
+        );
+        jdbcTemplate.update(
+                "INSERT INTO ai_citations(message_id, chunk_id) VALUES (?, ?)",
+                messageId,
+                chunkId
+        );
+
+        mockMvc.perform(delete("/api/contents/{id}", contentId)
+                        .session(owner)
+                        .with(csrf()))
+                .andExpect(status().isOk());
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT deleted_at IS NOT NULL FROM repository_contents WHERE id = ?",
+                Boolean.class,
+                contentId
+        )).isTrue();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM document_chunks WHERE content_id = ?",
+                Long.class,
+                contentId
+        )).isGreaterThan(0);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM ai_citations WHERE message_id = ? AND chunk_id = ?",
+                Long.class,
+                messageId,
+                chunkId
+        )).isEqualTo(1);
     }
 
     @Test
@@ -223,6 +307,11 @@ class RepositoryFileControllerTest {
                         .with(csrf()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.parseStatus").value("FAILED"));
+        mockMvc.perform(get("/api/repositories/{id}/contents", repositoryId)
+                        .session(owner)
+                        .param("contentType", "FILE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(0)));
     }
 
     @Test
