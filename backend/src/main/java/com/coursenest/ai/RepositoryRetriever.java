@@ -7,6 +7,7 @@ import com.coursenest.content.entity.RepositoryContent;
 import com.coursenest.content.mapper.RepositoryContentMapper;
 import com.coursenest.ai.entity.DocumentChunk;
 import com.coursenest.ai.mapper.DocumentChunkMapper;
+import com.coursenest.document.DocumentLocationFormatter;
 import com.coursenest.user.entity.User;
 import com.coursenest.user.mapper.UserMapper;
 import org.springframework.stereotype.Component;
@@ -174,7 +175,8 @@ public class RepositoryRetriever {
             responses.add(new com.coursenest.ai.dto.CitationResponse(
                     chunk.getId(), content.getTitle(),
                     author == null ? null : author.getUsername(),
-                    chunk.getLocationLabel(), excerpt(chunk.getTextContent(), 120, List.of())
+                    DocumentLocationFormatter.compact(chunk.getLocationLabel()),
+                    excerpt(chunk.getTextContent(), 120, List.of())
             ));
         }
         return responses;
@@ -188,18 +190,8 @@ public class RepositoryRetriever {
         String oneLine = text.replace('\n', ' ').replaceAll("\\s+", " ").trim();
         if (oneLine.length() <= maxChars) return oneLine;
 
-        int start = 0;
         String lower = oneLine.toLowerCase(Locale.ROOT);
-        if (terms != null && !terms.isEmpty()) {
-            int firstHit = Integer.MAX_VALUE;
-            for (String term : terms) {
-                int index = lower.indexOf(term);
-                if (index >= 0) firstHit = Math.min(firstHit, index);
-            }
-            if (firstHit != Integer.MAX_VALUE && firstHit > maxChars / 4) {
-                start = Math.max(0, Math.min(firstHit - maxChars / 4, oneLine.length() - maxChars));
-            }
-        }
+        int start = bestWindowStart(oneLine, lower, maxChars, terms);
         int end = Math.min(oneLine.length(), start + maxChars);
         if (end < oneLine.length()) {
             Matcher matcher = SENTENCE_END.matcher(oneLine);
@@ -213,6 +205,52 @@ public class RepositoryRetriever {
         }
         String body = oneLine.substring(start, end).trim();
         return (start > 0 ? "…" : "") + body + (end < oneLine.length() ? "…" : "");
+    }
+
+    private static int bestWindowStart(
+            String text,
+            String lowerText,
+            int maxChars,
+            List<String> terms
+    ) {
+        if (terms == null || terms.isEmpty()) {
+            return 0;
+        }
+        int bestStart = 0;
+        int bestScore = -1;
+        for (String term : terms) {
+            if (term == null || term.isBlank()) {
+                continue;
+            }
+            String lowerTerm = term.toLowerCase(Locale.ROOT);
+            int fromIndex = 0;
+            while (fromIndex < lowerText.length()) {
+                int hit = lowerText.indexOf(lowerTerm, fromIndex);
+                if (hit < 0) {
+                    break;
+                }
+                int candidate = Math.max(
+                        0,
+                        Math.min(hit - maxChars / 4, text.length() - maxChars)
+                );
+                int end = Math.min(text.length(), candidate + maxChars);
+                String window = lowerText.substring(candidate, end);
+                int score = 0;
+                for (String candidateTerm : terms) {
+                    if (candidateTerm != null
+                            && !candidateTerm.isBlank()
+                            && window.contains(candidateTerm.toLowerCase(Locale.ROOT))) {
+                        score++;
+                    }
+                }
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestStart = candidate;
+                }
+                fromIndex = hit + Math.max(1, lowerTerm.length());
+            }
+        }
+        return bestStart;
     }
 
     /** 中英文混合分词并过滤疑问虚词；无实词时返回空列表，避免虚词制造假覆盖。 */

@@ -19,6 +19,8 @@ import java.util.List;
 @Service
 public class DocumentIndexService {
 
+    private static final int MAX_LOCATION_LABEL_LENGTH = 255;
+
     private final DocumentTextExtractor extractor;
     private final TextChunker chunker;
     private final DocumentChunkMapper chunkMapper;
@@ -58,7 +60,7 @@ public class DocumentIndexService {
         for (TextChunker.Chunk chunk : chunks) {
             DocumentChunk entity = new DocumentChunk();
             entity.setContentId(contentId);
-            entity.setLocationLabel(chunk.locationLabel());
+            entity.setLocationLabel(limitLocationLabel(chunk.locationLabel()));
             entity.setTextContent(chunk.text());
             entity.setEmbedding(null); // 由成员A 的模型网关异步填充
             chunkMapper.insert(entity);
@@ -70,6 +72,14 @@ public class DocumentIndexService {
     public void deleteChunksOf(Long contentId) {
         chunkMapper.delete(com.baomidou.mybatisplus.core.toolkit.Wrappers.<DocumentChunk>lambdaQuery()
                 .eq(DocumentChunk::getContentId, contentId));
+    }
+
+    private String limitLocationLabel(String locationLabel) {
+        if (locationLabel == null
+                || locationLabel.length() <= MAX_LOCATION_LABEL_LENGTH) {
+            return locationLabel;
+        }
+        return locationLabel.substring(0, MAX_LOCATION_LABEL_LENGTH - 1) + "…";
     }
 
     /** 解析状态非法时统一抛出 400。 */

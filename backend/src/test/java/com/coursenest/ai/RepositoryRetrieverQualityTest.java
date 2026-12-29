@@ -70,6 +70,25 @@ class RepositoryRetrieverQualityTest {
     }
 
     @Test
+    @DisplayName("摘录优先选择命中更多关键词的窗口，避免总被目录开头占据")
+    void excerptSelectsWindowWithMostMatchedTerms() {
+        String text = "目录：软件工程概述与课程安排。" +
+                "本节列出教材目录、章节名称和复习范围，供学习者快速定位。".repeat(5) +
+                "正文：软件工程中的传统软件过程模型包括瀑布模型、增量模型、原型模型和螺旋模型。" +
+                "这些模型分别适用于不同需求和风险场景。";
+
+        String excerpt = RepositoryRetriever.excerpt(
+                text,
+                120,
+                List.of("软件工程", "传统软件过程模型")
+        );
+
+        assertThat(excerpt)
+                .contains("传统软件过程模型")
+                .doesNotStartWith("目录");
+    }
+
+    @Test
     @DisplayName("短文本与空文本摘录安全返回")
     void excerptHandlesShortAndBlankText() {
         assertThat(RepositoryRetriever.excerpt("牛顿第二定律", 120, List.of("牛顿")))

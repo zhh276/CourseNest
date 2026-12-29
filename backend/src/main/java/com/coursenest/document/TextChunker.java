@@ -67,17 +67,20 @@ public class TextChunker {
 
     private Chunk emit(List<DocumentTextExtractor.TextBlock> parts) {
         StringBuilder text = new StringBuilder();
-        StringBuilder locations = new StringBuilder();
+        List<String> locations = new ArrayList<>();
         for (DocumentTextExtractor.TextBlock part : parts) {
             if (text.length() > 0) text.append('\n');
             text.append(part.text());
             if (part.locationLabel() != null && !part.locationLabel().isBlank()) {
-                if (locations.length() > 0) locations.append("；");
-                locations.append(part.locationLabel());
+                locations.add(part.locationLabel());
             }
         }
         String result = text.toString();
-        return new Chunk(result, locations.toString(), result.length());
+        return new Chunk(
+                result,
+                DocumentLocationFormatter.compact(String.join("；", locations)),
+                result.length()
+        );
     }
 
     private List<DocumentTextExtractor.TextBlock> overlapTail(

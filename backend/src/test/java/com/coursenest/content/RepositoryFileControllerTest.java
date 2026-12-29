@@ -369,6 +369,38 @@ class RepositoryFileControllerTest {
                         .value("REPOSITORY_STORAGE_LIMIT_EXCEEDED"));
     }
 
+    @Test
+    @DisplayName("多章节多段落DOCX上传不会因引用位置过长而失败")
+    void multiChapterDocxDoesNotExceedLocationLabelLength() throws Exception {
+        MockHttpSession owner = registerAndLogin("owner01");
+        long repositoryId = createRepository(
+                owner,
+                "软件工程导论",
+                "FILE108",
+                "PUBLIC"
+        );
+        byte[] bytes = createManyParagraphDocx();
+
+        long contentId = uploadDocx(
+                owner,
+                repositoryId,
+                "软件工程导论复习资料.docx",
+                bytes
+        );
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT parse_status FROM repository_contents WHERE id = ?",
+                String.class,
+                contentId
+        )).isEqualTo("SUCCESS");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT MAX(CHAR_LENGTH(location_label)) "
+                        + "FROM document_chunks WHERE content_id = ?",
+                Long.class,
+                contentId
+        )).isLessThanOrEqualTo(255L);
+    }
+
     private MockHttpSession registerAndLogin(String username) throws Exception {
         mockMvc.perform(post("/api/auth/register")
                         .with(csrf())
@@ -495,6 +527,18 @@ class RepositoryFileControllerTest {
              ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             document.createParagraph().createRun().setText(heading);
             document.createParagraph().createRun().setText(paragraph);
+            document.write(output);
+            return output.toByteArray();
+        }
+    }
+
+    private byte[] createManyParagraphDocx() throws Exception {
+        try (XWPFDocument document = new XWPFDocument();
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            for (int index = 1; index <= 500; index++) {
+                document.createParagraph().createRun()
+                        .setText("软件工程知识点说明第" + index + "条。");
+            }
             document.write(output);
             return output.toByteArray();
         }

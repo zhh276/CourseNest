@@ -16,6 +16,7 @@ import com.coursenest.ai.mapper.AiMessageMapper;
 import com.coursenest.ai.mapper.DocumentChunkMapper;
 import com.coursenest.auth.security.AuthenticatedUser;
 import com.coursenest.common.exception.ApiException;
+import com.coursenest.document.DocumentLocationFormatter;
 import com.coursenest.repository.entity.CourseRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -323,7 +324,7 @@ public class AiConversationService {
         return new AiCitationResponse(
                 chunk.getId(),
                 chunk.getContentId(),
-                chunk.getLocationLabel(),
+                DocumentLocationFormatter.compact(chunk.getLocationLabel()),
                 chunk.getTextContent()
         );
     }

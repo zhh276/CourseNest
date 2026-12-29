@@ -45,3 +45,15 @@ springdoc:
 
 app:
   frontend-directory: ${FRONTEND_DIRECTORY:../frontend}
+
+# OpenAI 兼容模型配置。密钥仅从环境变量读取，不提交到 Git。
+coursenest:
+  ai:
+    base-url: ${COURSENEST_AI_BASE_URL:https://api.deepseek.com/v1}
+    api-key: ${COURSENEST_AI_API_KEY:}
+    model: ${COURSENEST_AI_MODEL:deepseek-chat}
+    temperature: ${COURSENEST_AI_TEMPERATURE:0.2}
+    max-tokens: ${COURSENEST_AI_MAX_TOKENS:600}
+    connect-timeout-ms: ${COURSENEST_AI_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${COURSENEST_AI_READ_TIMEOUT_MS:20000}
+    max-retries: ${COURSENEST_AI_MAX_RETRIES:2}
