@@ -11,7 +11,7 @@
 <div class="app-shell">
 <aside id="sidebar" class="sidebar"></aside>
 <main class="main">
-  <div class="breadcrumb"><a href="index.html">首页 / 仓库列表</a> / 上传课程资料</div>
+  <div class="breadcrumb" id="upload-breadcrumb"><a href="index.html">首页</a> / 仓库详情 / 上传课程资料</div>
   <div class="page-head"><div>
     <h1 class="page-title">上传课程资料</h1>
     <p class="page-sub" id="repo-name">选择目标仓库并添加 PDF / PPTX / DOCX 文件</p>
@@ -48,6 +48,7 @@
 (function () {
   UI.renderShell('upload.html');
   var select = document.getElementById('repo-select');
+  var breadcrumb = document.getElementById('upload-breadcrumb');
   var list = document.getElementById('upload-list');
   var dropzone = document.getElementById('dropzone');
   var fileInput = document.getElementById('file-input');
@@ -67,6 +68,7 @@
   });
 
   function syncVisibility() {
+    syncBreadcrumb();
     var opt = select.options[select.selectedIndex];
     if (!opt) { return; }
     var isPub = opt.text.indexOf('公开') >= 0;
@@ -76,8 +78,23 @@
     document.getElementById('repo-name').textContent = '目标：' + opt.text + ' · 可见性：' + (isPub ? '公开仓库' : '私密仓库');
   }
 
+  function syncBreadcrumb() {
+    var repoId = select.value || preselect;
+    var parent = repoId
+      ? '<a href="repo-detail.html?id=' + encodeURIComponent(repoId) + '">仓库详情</a>'
+      : '仓库详情';
+    breadcrumb.innerHTML = '<a href="index.html">首页</a> / ' + parent + ' / 上传课程资料';
+  }
+
   select.addEventListener('change', syncVisibility);
-  document.getElementById('btn-cancel').addEventListener('click', function () { window.history.back(); });
+  document.getElementById('btn-cancel').addEventListener('click', function () {
+    var repoId = select.value || preselect;
+    if (repoId) {
+      window.location.href = 'repo-detail.html?id=' + encodeURIComponent(repoId);
+    } else {
+      window.history.back();
+    }
+  });
 
   dropzone.addEventListener('click', function () { fileInput.click(); });
   ['dragenter', 'dragover'].forEach(function (evt) {
