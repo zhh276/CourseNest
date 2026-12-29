@@ -7,9 +7,11 @@ import com.coursenest.auth.security.AuthenticatedUser;
 import com.coursenest.common.exception.ApiException;
 import com.coursenest.content.RepositoryContentService;
 import com.coursenest.content.dto.ContentResponse;
+import com.coursenest.repository.dto.AdminBatchCreateRepositoriesRequest;
 import com.coursenest.repository.dto.AdminRepositoryPageResponse;
 import com.coursenest.repository.dto.AdminRepositoryResponse;
 import com.coursenest.repository.dto.AdminRepositoryRow;
+import com.coursenest.repository.dto.RepositoryResponse;
 import com.coursenest.repository.dto.UpdateAdminRepositoryNameRequest;
 import com.coursenest.repository.dto.UpdateCourseCodeRequest;
 import com.coursenest.repository.entity.CourseRepository;
@@ -57,6 +59,15 @@ public class AdminRepositoryService {
         this.repositoryService = repositoryService;
         this.contentService = contentService;
         this.auditService = auditService;
+    }
+
+    @Transactional
+    public List<RepositoryResponse> batchCreate(
+            AdminBatchCreateRepositoriesRequest request,
+            AuthenticatedUser currentUser
+    ) {
+        requireAdmin(currentUser);
+        return repositoryService.batchCreateForAdmin(request, currentUser);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)

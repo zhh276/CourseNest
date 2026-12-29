@@ -192,6 +192,22 @@ class AdminRepositoryControllerTest {
                         .session(student)
                         .with(csrf()))
                 .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/admin/repositories/batch")
+                        .session(student)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "repositories": [
+                                    {
+                                      "courseCode": "HACK101",
+                                      "name": "越权批量创建",
+                                      "description": ""
+                                    }
+                                  ]
+                                }
+                                """))
+                .andExpect(status().isForbidden());
         mockMvc.perform(delete("/api/admin/contents/{id}", 1L)
                         .session(student)
                         .with(csrf()))
@@ -356,6 +372,98 @@ class AdminRepositoryControllerTest {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.courseCode").value("ADM113"));
+    }
+
+    @Test
+    @DisplayName("管理员可批量创建公开仓库并逐条写入审计")
+    void adminBatchCreatesPublicRepositories() throws Exception {
+        insertAdmin("admin01");
+        MockHttpSession admin = login("admin01");
+        long adminId = userId("admin01");
+
+        mockMvc.perform(post("/api/admin/repositories/batch")
+                        .session(admin)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "repositories": [
+                                    {
+                                      "courseCode": "BATCH101",
+                                      "name": "批量课程一",
+                                      "description": "课程简介一"
+                                    },
+                                    {
+                                      "courseCode": "BATCH102",
+                                      "name": "批量课程二",
+                                      "description": ""
+                                    }
+                                  ]
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(2)))
+                .andExpect(jsonPath("$.data[0].courseCode").value("BATCH101"))
+                .andExpect(jsonPath("$.data[0].ownerUsername").value("admin01"))
+                .andExpect(jsonPath("$.data[0].visibility").value("PUBLIC"))
+                .andExpect(jsonPath("$.data[1].courseCode").value("BATCH102"))
+                .andExpect(jsonPath("$.data[1].visibility").value("PUBLIC"));
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM course_repositories "
+                        + "WHERE course_code IN ('BATCH101', 'BATCH102') AND owner_id = ?",
+                Long.class,
+                adminId
+        )).isEqualTo(2);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM audit_logs "
+                        + "WHERE action = 'CREATE_REPOSITORY' AND actor_id = ?",
+                Long.class,
+                adminId
+        )).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("管理员批量创建遇到编号冲突时整批回滚")
+    void adminBatchCreateRollsBackWhenAnyCourseCodeConflicts() throws Exception {
+        MockHttpSession owner = registerAndLogin("owner01");
+        createRepository(owner, "已存在课程", "BATCH201", "PUBLIC");
+        insertAdmin("admin01");
+        MockHttpSession admin = login("admin01");
+        long adminId = userId("admin01");
+
+        mockMvc.perform(post("/api/admin/repositories/batch")
+                        .session(admin)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "repositories": [
+                                    {
+                                      "courseCode": "BATCH202",
+                                      "name": "应被回滚的课程",
+                                      "description": ""
+                                    },
+                                    {
+                                      "courseCode": " batch201 ",
+                                      "name": "编号冲突课程",
+                                      "description": ""
+                                    }
+                                  ]
+                                }
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("COURSE_CODE_UNAVAILABLE"));
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM course_repositories WHERE course_code = 'BATCH202'",
+                Long.class
+        )).isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM audit_logs WHERE actor_id = ?",
+                Long.class,
+                adminId
+        )).isZero();
     }
 
     @Test

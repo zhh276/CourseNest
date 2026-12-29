@@ -381,6 +381,47 @@
   }
 
   /* ---------- 管理员治理与审计 ---------- */
+  function createAdminReposBatch(repositories) {
+    if (!MOCK) {
+      return mutate('POST', '/admin/repositories/batch', { repositories: repositories });
+    }
+    return delay(100).then(function () {
+      var me = DB.users[DB.currentUserId];
+      if (!me || me.role !== 'ADMIN') {
+        throw { type: 'forbidden', status: 403, message: '无权批量创建课程仓库' };
+      }
+      var seen = {};
+      repositories.forEach(function (item) {
+        var key = String(item.courseCode || '').trim().toUpperCase();
+        var exists = DB.repositories.some(function (repo) {
+          return !repo.deletedAt && String(repo.courseCode).trim().toUpperCase() === key;
+        });
+        if (!key || seen[key] || exists) {
+          throw { type: 'error', status: 409, message: '课程编号不可用：' + (item.courseCode || '') };
+        }
+        seen[key] = true;
+      });
+      var nextId = Math.max.apply(null, [0].concat(DB.repositories.map(function (repo) {
+        return repo.id;
+      }))) + 1;
+      var created = repositories.map(function (item, index) {
+        return {
+          id: nextId + index,
+          ownerId: me.id,
+          ownerUsername: me.username,
+          courseCode: String(item.courseCode).trim(),
+          name: String(item.name).trim(),
+          description: String(item.description || '').trim() || null,
+          visibility: 'PUBLIC',
+          createdAt: now(),
+          updatedAt: now()
+        };
+      });
+      DB.repositories.push.apply(DB.repositories, created);
+      return created.map(clone);
+    });
+  }
+
   function getAdminRepos(params) {
     params = params || {};
     if (!MOCK) { return request('/admin/repositories' + queryString(params)); }
@@ -526,6 +567,7 @@
     deleteContent: deleteContent, uploadFiles: uploadFiles, reparseFile: reparseFile,
     getConversations: getConversations, createConversation: createConversation,
     getMessages: getMessages, askAI: askAI, getCitations: getCitations, getAudits: getAudits,
+    createAdminReposBatch: createAdminReposBatch,
     getAdminRepos: getAdminRepos, getAdminRepo: getAdminRepo,
     getAdminContents: getAdminContents, deleteAdminContent: deleteAdminContent,
     deleteAdminRepo: deleteAdminRepo, getAdminAudits: getAdminAudits,

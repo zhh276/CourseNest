@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>仓库内容治理 · CourseNest</title>
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<div id="shell"></div>
+<div class="app-shell">
+<aside id="sidebar" class="sidebar"></aside>
+<main class="main">
+  <div class="breadcrumb"><a href="index.html">首页</a> / <a href="admin.html">内容治理</a> / 仓库内容</div>
+  <div class="page-head">
+    <div>
+      <h1 class="page-title" id="repo-title">仓库内容治理</h1>
+      <p class="page-sub" id="repo-meta">加载中…</p>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <a class="btn btn-ghost" href="admin.html">返回仓库列表</a>
+      <button class="btn btn-danger hidden" id="delete-repo">删除仓库</button>
+    </div>
+  </div>
+
+  <div id="admin-msg" class="auth-err hidden"></div>
+
+  <section class="admin-panel">
+    <div class="admin-panel-head">
+      <h3>仓库内容</h3>
+      <span class="side-tip" id="content-total">加载中…</span>
+    </div>
+    <div class="admin-panel-body">
+      <div class="admin-toolbar">
+        <select class="search" id="content-type" style="max-width:180px">
+          <option value="">全部类型</option>
+          <option value="FILE">文件</option>
+          <option value="NOTE">笔记</option>
+          <option value="QUESTION">问题</option>
+        </select>
+        <button class="btn btn-ghost btn-sm" id="content-refresh">刷新内容</button>
+      </div>
+    </div>
+    <div class="admin-table-wrap">
+      <table class="data-table">
+        <thead><tr>
+          <th class="compact">类型</th>
+          <th class="compact">标题</th>
+          <th class="compact">作者</th>
+          <th class="compact">状态</th>
+          <th class="compact">操作</th>
+        </tr></thead>
+        <tbody id="content-rows">
+          <tr><td colspan="5" class="table-empty">加载中…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+</div>
+
+<script src="assets/js/mock-data.js"></script>
+<script src="assets/js/api.js"></script>
+<script src="assets/js/common.js"></script>
+<script>
+(function () {
+  'use strict';
+  UI.renderShell('admin.html');
+
+  var repoId = new URLSearchParams(window.location.search).get('id') || '';
+  var msg = document.getElementById('admin-msg');
+  var contentRows = document.getElementById('content-rows');
+  var contentType = document.getElementById('content-type');
+  var deleteRepoBtn = document.getElementById('delete-repo');
+  var contents = [];
+  var repo = null;
+  var typeLabels = { FILE: '文件', NOTE: '笔记', QUESTION: '问题' };
+
+  function fmt(value) {
+    return String(value || '').slice(0, 16).replace('T', ' ');
+  }
+
+  function showMessage(text) {
+    msg.textContent = text || '';
+    msg.classList.toggle('hidden', !text);
+  }
+
+  function handleError(err) {
+    if (err && err.status === 403) { UI.goError('forbidden'); return; }
+    if (err && err.status === 404) { UI.goError('not-found'); return; }
+    showMessage(err && err.message ? err.message : '操作失败，请稍后重试');
+  }
+
+  function renderRepo() {
+    document.title = repo.courseCode + ' · 仓库内容治理 · CourseNest';
+    document.getElementById('repo-title').textContent = repo.name;
+    document.getElementById('repo-meta').textContent =
+      repo.courseCode + ' · 所有者：' + repo.ownerUsername +
+      ' · 更新于 ' + fmt(repo.updatedAt);
+    document.getElementById('content-total').textContent = '共 ' + contents.length + ' 项内容';
+    deleteRepoBtn.classList.remove('hidden');
+  }
+
+  function renderContents() {
+    var filter = contentType.value;
+    var list = contents.filter(function (item) {
+      return !filter || item.contentType === filter;
+    });
+    if (!list.length) {
+      contentRows.innerHTML = '<tr><td colspan="5" class="table-empty">' +
+        (filter ? '该类型暂无可治理内容' : '该仓库暂无可治理内容') + '</td></tr>';
+      return;
+    }
+    contentRows.innerHTML = list.map(function (item) {
+      var detailUrl = 'content-detail.html?id=' + encodeURIComponent(item.id);
+      return '<tr>' +
+        '<td class="compact">' + UI.esc(typeLabels[item.contentType] || item.contentType) + '</td>' +
+        '<td class="compact"><a href="' + detailUrl + '">' +
+        UI.esc(item.title) + '</a><div class="item-sub">' + UI.esc(item.originalName || '') + '</div></td>' +
+        '<td class="compact">' + UI.esc(item.authorUsername || '未知') + '</td>' +
+        '<td class="compact">' + (item.parseStatus ? UI.statusBadge(item.parseStatus) : '—') + '</td>' +
+        '<td class="compact"><div class="row-actions">' +
+        '<a class="btn btn-sm btn-ghost" href="' + detailUrl + '">查看</a>' +
+        '<button class="btn btn-sm btn-danger" data-delete="' + item.id + '">删除</button>' +
+        '</div></td></tr>';
+    }).join('');
+  }
+
+  function load() {
+    showMessage('');
+    return Promise.all([
+      API.getAdminRepo(repoId),
+      API.getAdminContents(repoId)
+    ]).then(function (res) {
+      repo = res[0];
+      contents = res[1] || [];
+      renderRepo();
+      renderContents();
+    }).catch(handleError);
+  }
+
+  contentRows.addEventListener('click', function (event) {
+    var btn = event.target.closest('button[data-delete]');
+    if (!btn) { return; }
+    var id = btn.getAttribute('data-delete');
+    var item = contents.find(function (value) { return String(value.id) === String(id); });
+    UI.confirmDialog(
+      '删除公开内容',
+      '将删除“' + (item ? item.title : '该内容') + '”，删除后不再参与公开访问和 AI 检索。',
+      '确认删除',
+      true
+    ).then(function (ok) {
+      if (!ok) { return; }
+      API.deleteAdminContent(id).then(load).catch(handleError);
+    });
+  });
+
+  deleteRepoBtn.addEventListener('click', function () {
+    if (!repo) { return; }
+    UI.confirmDialog(
+      '删除公开仓库',
+      '将删除整个“' + repo.name + '”及其内容，此操作会写入审计记录。',
+      '确认删除仓库',
+      true
+    ).then(function (ok) {
+      if (!ok) { return; }
+      API.deleteAdminRepo(repoId).then(function () {
+        window.location.href = 'admin.html';
+      }).catch(handleError);
+    });
+  });
+
+  contentType.addEventListener('change', renderContents);
+  document.getElementById('content-refresh').addEventListener('click', load);
+
+  if (!repoId) {
+    UI.goError('not-found');
+    return;
+  }
+
+  API.getCurrentUser().then(function (me) {
+    if (!me || me.role !== 'ADMIN') {
+      UI.goError('forbidden');
+      return;
+    }
+    load();
+  }).catch(handleError);
+})();
+</script>
+</body>
+</html>

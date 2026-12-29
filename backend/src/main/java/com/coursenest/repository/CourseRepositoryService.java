@@ -5,6 +5,7 @@ import com.coursenest.audit.AuditAction;
 import com.coursenest.audit.AuditService;
 import com.coursenest.auth.security.AuthenticatedUser;
 import com.coursenest.common.exception.ApiException;
+import com.coursenest.repository.dto.AdminBatchCreateRepositoriesRequest;
 import com.coursenest.repository.dto.CreateRepositoryRequest;
 import com.coursenest.repository.dto.RepositoryResponse;
 import com.coursenest.repository.dto.UpdateCourseCodeRequest;
@@ -18,11 +19,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -55,7 +59,57 @@ public class CourseRepositoryService {
             throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "无权创建课程仓库");
         }
 
-        String courseCode = request.courseCode().trim();
+        return createRepository(
+                request.courseCode(),
+                request.name(),
+                request.description(),
+                request.visibility(),
+                currentUser
+        );
+    }
+
+    @Transactional
+    public List<RepositoryResponse> batchCreateForAdmin(
+            AdminBatchCreateRepositoriesRequest request,
+            AuthenticatedUser currentUser
+    ) {
+        if (!"ADMIN".equals(currentUser.getRole())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "无权批量创建课程仓库");
+        }
+
+        Set<String> batchCourseCodes = new HashSet<>();
+        for (AdminBatchCreateRepositoriesRequest.Item item : request.repositories()) {
+            String courseCodeKey = item.courseCode().trim().toUpperCase(Locale.ROOT);
+            if (!batchCourseCodes.add(courseCodeKey)) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "COURSE_CODE_UNAVAILABLE",
+                        "同一批次中课程编号重复：" + item.courseCode().trim()
+                );
+            }
+        }
+
+        List<RepositoryResponse> created = new ArrayList<>();
+        for (AdminBatchCreateRepositoriesRequest.Item item : request.repositories()) {
+            created.add(createRepository(
+                    item.courseCode(),
+                    item.name(),
+                    item.description(),
+                    "PUBLIC",
+                    currentUser
+            ));
+        }
+        return created;
+    }
+
+    private RepositoryResponse createRepository(
+            String rawCourseCode,
+            String rawName,
+            String rawDescription,
+            String visibility,
+            AuthenticatedUser currentUser
+    ) {
+        String courseCode = rawCourseCode.trim();
         String courseCodeKey = courseCode.toUpperCase(Locale.ROOT);
         Long existingRepositories = repositoryMapper.selectCount(
                 Wrappers.<CourseRepository>query()
@@ -68,9 +122,9 @@ public class CourseRepositoryService {
         CourseRepository repository = new CourseRepository();
         repository.setOwnerId(currentUser.getId());
         repository.setCourseCode(courseCode);
-        repository.setName(request.name().trim());
-        repository.setDescription(normalizeDescription(request.description()));
-        repository.setVisibility(request.visibility());
+        repository.setName(rawName.trim());
+        repository.setDescription(normalizeDescription(rawDescription));
+        repository.setVisibility(visibility);
 
         try {
             repositoryMapper.insert(repository);

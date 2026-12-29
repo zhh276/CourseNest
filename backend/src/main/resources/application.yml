@@ -48,6 +48,9 @@ app:
 
 # OpenAI 兼容模型配置。密钥仅从环境变量读取，不提交到 Git。
 coursenest:
+  admin:
+    username: ${COURSENEST_ADMIN_USERNAME:}
+    password: ${COURSENEST_ADMIN_PASSWORD:}
   ai:
     base-url: ${COURSENEST_AI_BASE_URL:https://api.deepseek.com/v1}
     api-key: ${COURSENEST_AI_API_KEY:}

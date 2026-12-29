@@ -3,8 +3,10 @@ package com.coursenest.repository;
 import com.coursenest.auth.security.AuthenticatedUser;
 import com.coursenest.common.api.ApiResponse;
 import com.coursenest.content.dto.ContentResponse;
+import com.coursenest.repository.dto.AdminBatchCreateRepositoriesRequest;
 import com.coursenest.repository.dto.AdminRepositoryPageResponse;
 import com.coursenest.repository.dto.AdminRepositoryResponse;
+import com.coursenest.repository.dto.RepositoryResponse;
 import com.coursenest.repository.dto.UpdateAdminRepositoryNameRequest;
 import com.coursenest.repository.dto.UpdateCourseCodeRequest;
 import io.swagger.v3.oas.annotations.Operation;
@@ -15,6 +17,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -31,6 +34,17 @@ public class AdminRepositoryController {
 
     public AdminRepositoryController(AdminRepositoryService adminRepositoryService) {
         this.adminRepositoryService = adminRepositoryService;
+    }
+
+    @Operation(summary = "管理员批量创建公开课程仓库")
+    @PostMapping("/batch")
+    public ApiResponse<List<RepositoryResponse>> batchCreate(
+            @Valid @RequestBody AdminBatchCreateRepositoriesRequest request,
+            @AuthenticationPrincipal AuthenticatedUser currentUser
+    ) {
+        return ApiResponse.success(
+                adminRepositoryService.batchCreate(request, currentUser)
+        );
     }
 
     @Operation(summary = "分页查询公开课程仓库")
