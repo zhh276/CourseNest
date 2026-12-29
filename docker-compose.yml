@@ -1,0 +1,52 @@
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-coursenest}
+      MYSQL_USER: ${MYSQL_USER:-coursenest}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./数据库设计/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD --silent
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-coursenest}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+      DB_USERNAME: ${MYSQL_USER:-coursenest}
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+      FRONTEND_DIRECTORY: /frontend
+      COURSENEST_ADMIN_USERNAME: ${COURSENEST_ADMIN_USERNAME:-}
+      COURSENEST_ADMIN_PASSWORD: ${COURSENEST_ADMIN_PASSWORD:-}
+      COURSENEST_AI_API_KEY: ${COURSENEST_AI_API_KEY:-}
+      COURSENEST_AI_BASE_URL: ${COURSENEST_AI_BASE_URL:-https://api.deepseek.com/v1}
+      COURSENEST_AI_MODEL: ${COURSENEST_AI_MODEL:-deepseek-chat}
+      COURSENEST_AI_MAX_TOKENS: ${COURSENEST_AI_MAX_TOKENS:-600}
+      TZ: Asia/Shanghai
+    ports:
+      - "8080:8080"
+    volumes:
+      - uploads_data:/app/data
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+volumes:
+  mysql_data:
+  uploads_data:

@@ -1,0 +1,14 @@
+.git
+.gitignore
+.idea
+.vscode
+.agents
+.codex
+backend/target
+backend/data
+doc
+原型设计
+*.log
+.env
+.env.*
+!.env.example
