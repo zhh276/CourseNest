@@ -66,6 +66,20 @@ public class RepositoryRetriever {
                     .chars().mapToObj(c -> (char) c).collect(Collectors.toSet())
     );
 
+    /** 纯功能字：与相邻实词拼出的二元词多为跨边界噪声（如「的三」「素有」），不进检索分母。 */
+    private static final Set<Character> FUNCTION_CHARS = new java.util.HashSet<>(
+            "的了着有过在和与及或被把将让给从对于为以"
+                    .chars().mapToObj(c -> (char) c).collect(Collectors.toSet())
+    );
+
+    /** 课程语境下的等价术语：用户问法与资料措辞不同也能命中，如「三要素」↔「三元素」。 */
+    private static final Map<String, List<String>> SYNONYMS = Map.of(
+            "要素", List.of("元素"),
+            "元素", List.of("要素"),
+            "日程", List.of("进度"),
+            "进度", List.of("日程")
+    );
+
     /** 问题里用书名号/引号引用的文件名，只起指向作用，不参与正文语义打分。 */
     private static final Pattern QUOTED_FILE_REFERENCE =
             Pattern.compile("[「『《“\"][^」』》”\"]{1,200}[」』》”\"]");
@@ -276,7 +290,7 @@ public class RepositoryRetriever {
     public static List<String> tokenize(String question) {
         String subject = questionSubject(question);
         if (subject.isBlank()) return List.of();
-        List<String> terms = new ArrayList<>();
+        LinkedHashSet<String> terms = new LinkedHashSet<>();
         Matcher matcher = TOKEN_PATTERN.matcher(subject.toLowerCase(Locale.ROOT));
         while (matcher.find()) {
             String token = matcher.group();
@@ -286,22 +300,32 @@ public class RepositoryRetriever {
                 for (int i = 0; i + 2 <= token.length(); i++) {
                     String bigram = token.substring(i, i + 2);
                     if (isStopBigram(bigram)) continue;
-                    terms.add(bigram);
+                    addWithSynonyms(terms, bigram);
                 }
-                if (token.length() == 1 && !STOP_TERMS.contains(token)) terms.add(token);
+                if (token.length() == 1 && !STOP_TERMS.contains(token)) {
+                    addWithSynonyms(terms, token);
+                }
             }
         }
-        return new ArrayList<>(new LinkedHashSet<>(terms));
+        return new ArrayList<>(terms);
+    }
+
+    private static void addWithSynonyms(Set<String> target, String term) {
+        target.add(term);
+        for (String synonym : SYNONYMS.getOrDefault(term, List.of())) {
+            target.add(synonym);
+        }
     }
 
     /**
-     * 提取问句主体中的 3~6 字核心短语（如「传统软件过程模型」→「软件过程」「过程模型」），
+     * 提取问句主体中的 3~8 字核心短语（如「传统软件过程模型」→「软件过程」「过程模型」），
+     * 并生成等价术语变体（如「三要素」→「三元素」），
      * 用于把完整正文答案排在只命中零散二元词的目录块之前。
      */
     static List<String> keyPhrases(String question) {
         String subject = questionSubject(question);
         if (subject.isBlank()) return List.of();
-        List<String> phrases = new ArrayList<>();
+        LinkedHashSet<String> phrases = new LinkedHashSet<>();
         Matcher matcher = CHINESE_RUN.matcher(subject.toLowerCase(Locale.ROOT));
         while (matcher.find()) {
             String run = matcher.group();
@@ -309,11 +333,22 @@ public class RepositoryRetriever {
             for (int len = 3; len <= maxLen; len++) {
                 for (int i = 0; i + len <= run.length(); i++) {
                     String phrase = run.substring(i, i + len);
-                    if (!isNoisePhrase(phrase)) phrases.add(phrase);
+                    if (!isNoisePhrase(phrase)) addPhraseWithSynonyms(phrases, phrase);
                 }
             }
         }
-        return new ArrayList<>(new LinkedHashSet<>(phrases));
+        return new ArrayList<>(phrases);
+    }
+
+    private static void addPhraseWithSynonyms(Set<String> target, String phrase) {
+        if (!isNoisePhrase(phrase)) target.add(phrase);
+        for (Map.Entry<String, List<String>> entry : SYNONYMS.entrySet()) {
+            if (!phrase.contains(entry.getKey())) continue;
+            for (String synonym : entry.getValue()) {
+                String variant = phrase.replace(entry.getKey(), synonym);
+                if (!isNoisePhrase(variant)) target.add(variant);
+            }
+        }
     }
 
     private static boolean isNoisePhrase(String phrase) {
@@ -323,7 +358,8 @@ public class RepositoryRetriever {
 
     private static boolean isStopBigram(String bigram) {
         if (STOP_TERMS.contains(bigram)) return true;
-        return STOP_CHARS.contains(bigram.charAt(0)) && STOP_CHARS.contains(bigram.charAt(1));
+        if (STOP_CHARS.contains(bigram.charAt(0)) && STOP_CHARS.contains(bigram.charAt(1))) return true;
+        return FUNCTION_CHARS.contains(bigram.charAt(0)) || FUNCTION_CHARS.contains(bigram.charAt(1));
     }
 
     /**
@@ -415,8 +451,10 @@ public class RepositoryRetriever {
             long phraseHits = phrases.stream()
                     .filter(phrase -> lower.contains(phrase.toLowerCase(Locale.ROOT)))
                     .count();
-            double phraseCoverage = (double) phraseHits / phrases.size();
-            result = Math.min(1.0, base * 0.7 + phraseCoverage * 0.3);
+            // 用饱和命中数而非「命中/全部候选短语」：候选含大量不可能全命中的子串，
+            // 直接相除会把本来覆盖达标的正文块误压到阈值以下。
+            double phraseBoost = Math.min(1.0, phraseHits / 2.0);
+            result = Math.min(1.0, base * 0.7 + phraseBoost * 0.3);
         }
         if (looksLikeTableOfContents(text)) {
             result *= TOC_PENALTY;
