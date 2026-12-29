@@ -6,6 +6,7 @@ CourseNest 是一个面向校园课程的仓库协作平台。本仓库包含后
 
 - 学生注册、登录、退出和 Session 会话管理。
 - BCrypt 密码哈希、CSRF 防护和全局角色权限。
+- 首次启动可通过环境变量初始化管理员账号，已有账号不会被覆盖。
 - 课程仓库创建、列表、搜索和详情查询。
 - 仓库名称、简介及公开/私密可见性更新。
 - 课程编号修改及活动编号全局唯一校验。
@@ -14,14 +15,16 @@ CourseNest 是一个面向校园课程的仓库协作平台。本仓库包含后
 - 仓库创建、更新、可见性切换、编号修改和删除的审计记录。
 - 管理员公开仓库审计列表和所有者本人仓库审计查询，支持筛选、分页。
 - 管理员公开课程列表，以及集中的改名、改编号、内容查看/删除和仓库删除接口。
-- 管理端内容治理页面和审计查询页面。
+- 管理员可在管理端批量创建最多 50 个公开课程仓库，单条失败时整批回滚。
+- 管理端仓库列表、仓库内容治理下级页面和审计查询页面。
 - PDF/DOCX/PPTX 文件上传、文本解析、切块与重新解析。
 - 批量上传最多 10 个文件，单文件最多 50MB，单仓库文件总量最多 500MB。
 - 基于当前仓库资料的 AI 问答、引用出处和个人对话记录；支持可选真实大模型，无 Key 或调用失败时回退抽取式回答。
 - 本地联调时由后端托管 `frontend` 静态页面，前端默认调用真实 API。
 - H2 自动化测试和可选的本地 MySQL 集成测试。
+- 提供 Dockerfile 和 Docker Compose 一键部署，包含后端与 MySQL。
 
-以下模块尚未完成：文本 Embedding、知识点和错题学习记录、Docker 部署。
+以下模块尚未完成：文本 Embedding、知识点和错题学习记录。
 
 ## 技术栈
 
@@ -33,6 +36,7 @@ CourseNest 是一个面向校园课程的仓库协作平台。本仓库包含后
 - H2（测试环境）
 - Springdoc OpenAPI
 - Maven Wrapper
+- Docker Compose
 
 ## 项目结构
 
@@ -41,9 +45,12 @@ CourseNest 是一个面向校园课程的仓库协作平台。本仓库包含后
 ├── backend/                 # Spring Boot 后端
 │   ├── src/main/            # Java 源码与配置
 │   ├── src/test/            # 自动化测试
+│   ├── Dockerfile           # 后端镜像
 │   ├── pom.xml
 │   ├── mvnw
 │   └── mvnw.cmd
+├── docker-compose.yml       # 后端与 MySQL 编排
+├── .env.example             # 部署环境变量示例
 ├── 数据库设计/
 │   ├── schema.sql           # 完整建库脚本
 │   ├── 数据字典.md
@@ -93,6 +100,10 @@ PowerShell 示例：
 $env:DB_URL = "jdbc:mysql://localhost:3306/coursenest?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false"
 $env:DB_USERNAME = "root"
 $env:DB_PASSWORD = "你的本地数据库密码"
+
+# 可选：首次启动时自动创建管理员账号，两项必须同时配置
+$env:COURSENEST_ADMIN_USERNAME = "admin"
+$env:COURSENEST_ADMIN_PASSWORD = "至少8位的强密码"
 ```
 
 真实密码只保存在本机环境变量中，不要写入源码或提交到 Git。
@@ -109,6 +120,38 @@ cd backend
 - 健康检查：`http://localhost:8080/api/health`
 - Swagger UI：`http://localhost:8080/swagger-ui.html`
 - 前端页面：`http://localhost:8080/index.html`
+
+## Docker 部署
+
+1. 复制环境变量模板并填写数据库密码；首次部署可同时设置管理员账号：
+
+```powershell
+Copy-Item .env.example .env
+```
+
+```env
+MYSQL_ROOT_PASSWORD=请替换为强密码
+MYSQL_DATABASE=coursenest
+MYSQL_USER=coursenest
+MYSQL_PASSWORD=请替换为强密码
+COURSENEST_ADMIN_USERNAME=admin
+COURSENEST_ADMIN_PASSWORD=至少8位的强密码
+```
+
+2. 构建并启动：
+
+```powershell
+docker compose up -d --build
+docker compose ps
+```
+
+3. 访问 `http://localhost:8080/`。MySQL 首次启动时会自动执行 `数据库设计/schema.sql`，数据保存在 `mysql_data` 卷中。
+
+更新后端或前端代码后，需要重新构建镜像：
+
+```powershell
+docker compose up -d --build backend
+```
 
 ## 接口概览
 
@@ -151,9 +194,12 @@ PATCH  /api/admin/repositories/{repositoryId}/course-code  修改公开课程编
 GET    /api/admin/repositories/{repositoryId}/contents     查看公开仓库内容
 DELETE /api/admin/repositories/{repositoryId}        删除公开课程仓库
 DELETE /api/admin/contents/{contentId}               删除公开仓库内容
+POST   /api/admin/repositories/batch                 批量创建公开课程仓库
 ```
 
 列表返回课程编号、仓库名称、所有者、未删除内容数、更新时间和分页信息，支持按课程编号、仓库名称或所有者用户名搜索。所有接口仅管理员可用，只返回或治理当前公开且未删除的仓库；私密和已删除仓库统一返回 404。
+
+批量创建接口单次最多接受 50 个仓库，全部创建为公开仓库，所有者记为当前管理员。任一条校验失败或课程编号冲突时整批回滚，并为每个成功创建的仓库写入审计记录。
 
 ### 审计查询
 

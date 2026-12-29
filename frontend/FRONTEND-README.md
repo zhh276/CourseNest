@@ -19,7 +19,8 @@ frontend/
 ├── ai-chat.html            课程内 AI 问答（LF-S09）
 ├── conversations.html      个人对话记录（S10）
 ├── mistakes.html           错题复盘（仅前端演示，后端 learning_record 待实现）
-├── admin.html              管理员内容治理（公开仓库、内容删除、仓库删除）
+├── admin.html              管理端内容治理（公开仓库列表、搜索、分页）
+├── admin-repo.html         管理端仓库内容治理（类型筛选、内容删除、仓库删除）
 ├── audits.html             管理员审计查询（筛选、分页、变更详情）
 ├── error.html              错误状态（05-异常状态 / S13）
 ├── assets/
@@ -96,6 +97,7 @@ var MOCK = false;  // true = 演示数据；false = 调用 dev 真实后端
 | `getCitations(repoId, mid)` | `GET /api/repositories/{id}/ai/messages/{mid}/citations` | 已实现 |
 | `getAudits(repoId)` | `GET /api/repositories/{id}/audits` | 已实现 |
 | `getAdminRepos(params)` / `getAdminRepo(id)` | `GET /api/admin/repositories` / `GET /api/admin/repositories/{id}` | 已实现 |
+| `createAdminReposBatch(items)` | `POST /api/admin/repositories/batch`（单次最多 50 个，任一条失败整批回滚） | 已实现 |
 | `getAdminContents(repoId, type)` | `GET /api/admin/repositories/{id}/contents` | 已实现 |
 | `deleteAdminContent(id)` / `deleteAdminRepo(id)` | `DELETE /api/admin/contents/{id}` / `DELETE /api/admin/repositories/{id}` | 已实现 |
 | `getAdminAudits(params)` | `GET /api/admin/repositories/audits` | 已实现 |
@@ -121,7 +123,7 @@ var MOCK = false;  // true = 演示数据；false = 调用 dev 真实后端
 
 ## 已完成校验
 
-- 静态校验：12 个 HTML 内联脚本、3 个 JS 文件语法校验通过。
+- 静态校验：13 个 HTML 内联脚本、3 个 JS 文件语法校验通过。
 - 管理端与审计页已使用 Edge 无头浏览器在 Mock 模式完成渲染检查；对应管理 API 由后端自动化测试覆盖。
 - 新增管理端、审计筛选和批量上传的 API 路径、CSRF 头及 FormData 契约通过 Node 模拟请求校验。
 - 批量上传边界已由后端测试覆盖：10/11 个文件边界、单文件失败隔离、单仓库 500MB 精确边界。
