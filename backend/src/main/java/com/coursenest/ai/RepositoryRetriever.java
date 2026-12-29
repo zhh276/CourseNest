@@ -51,19 +51,27 @@ public class RepositoryRetriever {
             "什么", "怎么", "如何", "哪些", "哪个", "是否", "可以", "能否", "请问",
             "一下", "这个", "那个", "这些", "那些", "的是", "是什", "是怎", "为什",
             "什么地", "怎样", "多少", "哪里", "为什么", "吗", "呢", "啊", "吧",
+            "关于", "对于", "有关", "列出", "列举", "说明", "介绍", "有哪", "以及",
             "what", "how", "why", "when", "where", "which", "who", "whom", "whose",
             "the", "is", "are", "am", "be", "of", "to", "for", "in", "on", "at", "by",
             "a", "an", "do", "does", "did", "can", "could", "would", "should", "will",
             "you", "your", "i", "my", "we", "our", "they", "their", "it", "its",
             "this", "that", "these", "those", "with", "about", "from", "please",
-            "tell", "me", "explain"
+            "tell", "me", "explain", "list", "describe", "regarding"
     );
 
     /** 只出现在疑问/虚词中的汉字：由这些字两两拼出的二元词同样不携带课程语义。 */
     private static final Set<Character> STOP_CHARS = new java.util.HashSet<>(
-            "什么怎么如何哪些哪个是否可以能否请问一下这那的为吗呢啊吧多少哪里怎样着了"
+            "什么怎么如何哪些哪个是否可以能否请问一下这那的为吗呢啊吧多少哪里怎样着了关于对于请列出举说明介绍"
                     .chars().mapToObj(c -> (char) c).collect(Collectors.toSet())
     );
+
+    /** 问题里用书名号/引号引用的文件名，只起指向作用，不参与正文语义打分。 */
+    private static final Pattern QUOTED_FILE_REFERENCE =
+            Pattern.compile("[「『《“\"][^」』》”\"]{1,200}[」』》”\"]");
+    private static final Pattern CHINESE_RUN = Pattern.compile("[\\u4e00-\\u9fa5]{3,}");
+    private static final Pattern SECTION_NUMBER = Pattern.compile("\\b\\d+\\.\\d+(?:\\.\\d+)?\\b");
+    private static final double TOC_PENALTY = 0.55;
 
     private static final Pattern TOKEN_PATTERN =
             Pattern.compile("[a-zA-Z0-9]{2,}|[\\u4e00-\\u9fa5]+");
@@ -122,18 +130,21 @@ public class RepositoryRetriever {
 
         List<String> terms = tokenize(question);
         if (terms.isEmpty()) return List.of();
+        List<String> phrases = keyPhrases(question);
 
         List<Hit> hits = new ArrayList<>();
         for (DocumentChunk chunk : chunks) {
-            List<String> matched = matchedTerms(chunk.getTextContent(), terms);
+            String text = chunk.getTextContent();
+            List<String> matched = matchedTerms(text, terms);
             if (matched.isEmpty()) continue;
-            double score = score(chunk.getTextContent(), terms, matched);
+            double score = score(text, terms, matched, phrases);
             if (score <= 0) continue;
+            List<String> excerptTerms = matchedTermsWithPhrases(text, terms, phrases);
             RepositoryContent content = contentById.get(chunk.getContentId());
             User author = users.get(content.getAuthorId());
             hits.add(new Hit(
-                    chunk.getId(), chunk.getContentId(), chunk.getTextContent(), chunk.getLocationLabel(),
-                    content.getTitle(), author == null ? null : author.getUsername(), score, matched
+                    chunk.getId(), chunk.getContentId(), text, chunk.getLocationLabel(),
+                    content.getTitle(), author == null ? null : author.getUsername(), score, excerptTerms
             ));
         }
         hits.sort(Comparator.comparingDouble(Hit::score).reversed());
@@ -240,7 +251,8 @@ public class RepositoryRetriever {
                     if (candidateTerm != null
                             && !candidateTerm.isBlank()
                             && window.contains(candidateTerm.toLowerCase(Locale.ROOT))) {
-                        score++;
+                        // 长短语更能定位「答案句」，比零散二元词优先。
+                        score += candidateTerm.length() >= 3 ? 3 : 1;
                     }
                 }
                 if (score > bestScore) {
@@ -253,11 +265,19 @@ public class RepositoryRetriever {
         return bestStart;
     }
 
+    /** 去掉问题中「文件名」这类指向性引用，只保留真正描述知识点的问句主体。 */
+    static String questionSubject(String question) {
+        if (question == null || question.isBlank()) return "";
+        String stripped = QUOTED_FILE_REFERENCE.matcher(question).replaceAll(" ").trim();
+        return stripped.isBlank() ? question.trim() : stripped;
+    }
+
     /** 中英文混合分词并过滤疑问虚词；无实词时返回空列表，避免虚词制造假覆盖。 */
     public static List<String> tokenize(String question) {
-        if (question == null || question.isBlank()) return List.of();
+        String subject = questionSubject(question);
+        if (subject.isBlank()) return List.of();
         List<String> terms = new ArrayList<>();
-        Matcher matcher = TOKEN_PATTERN.matcher(question.toLowerCase(Locale.ROOT));
+        Matcher matcher = TOKEN_PATTERN.matcher(subject.toLowerCase(Locale.ROOT));
         while (matcher.find()) {
             String token = matcher.group();
             if (token.matches("[a-zA-Z0-9]{2,}")) {
@@ -274,9 +294,70 @@ public class RepositoryRetriever {
         return new ArrayList<>(new LinkedHashSet<>(terms));
     }
 
+    /**
+     * 提取问句主体中的 3~6 字核心短语（如「传统软件过程模型」→「软件过程」「过程模型」），
+     * 用于把完整正文答案排在只命中零散二元词的目录块之前。
+     */
+    static List<String> keyPhrases(String question) {
+        String subject = questionSubject(question);
+        if (subject.isBlank()) return List.of();
+        List<String> phrases = new ArrayList<>();
+        Matcher matcher = CHINESE_RUN.matcher(subject.toLowerCase(Locale.ROOT));
+        while (matcher.find()) {
+            String run = matcher.group();
+            int maxLen = Math.min(8, run.length());
+            for (int len = 3; len <= maxLen; len++) {
+                for (int i = 0; i + len <= run.length(); i++) {
+                    String phrase = run.substring(i, i + len);
+                    if (!isNoisePhrase(phrase)) phrases.add(phrase);
+                }
+            }
+        }
+        return new ArrayList<>(new LinkedHashSet<>(phrases));
+    }
+
+    private static boolean isNoisePhrase(String phrase) {
+        return STOP_CHARS.contains(phrase.charAt(0))
+                || STOP_CHARS.contains(phrase.charAt(phrase.length() - 1));
+    }
+
     private static boolean isStopBigram(String bigram) {
         if (STOP_TERMS.contains(bigram)) return true;
         return STOP_CHARS.contains(bigram.charAt(0)) && STOP_CHARS.contains(bigram.charAt(1));
+    }
+
+    /**
+     * 识别目录/提纲块：含多个「1.2.3」式小节编号，但几乎没有完整句或定义冒号。
+     * 这类块信息密度低，容易因重复章节标题霸占 topK 首位。
+     */
+    static boolean looksLikeTableOfContents(String text) {
+        if (text == null || text.isBlank()) return false;
+        Matcher matcher = SECTION_NUMBER.matcher(text);
+        int sectionNumbers = 0;
+        while (matcher.find()) sectionNumbers++;
+        if (sectionNumbers < 4) return false;
+        int sentenceMarks = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '。' || c == '：' || c == ':' || c == '！' || c == '？') sentenceMarks++;
+        }
+        return sentenceMarks < sectionNumbers / 2;
+    }
+
+    /** 摘录开窗用词：长核心短语在前，二元命中词在后。 */
+    private static List<String> matchedTermsWithPhrases(
+            String text,
+            List<String> terms,
+            List<String> phrases
+    ) {
+        if (text == null || text.isBlank()) return List.of();
+        String lower = text.toLowerCase(Locale.ROOT);
+        LinkedHashSet<String> combined = new LinkedHashSet<>();
+        for (String phrase : phrases) {
+            if (lower.contains(phrase.toLowerCase(Locale.ROOT))) combined.add(phrase);
+        }
+        combined.addAll(matchedTerms(text, terms));
+        return new ArrayList<>(combined);
     }
 
     /**
@@ -317,20 +398,36 @@ public class RepositoryRetriever {
     }
 
     /**
-     * 关键词命中率打分：命中词数 / 问题实词数，再叠加长度归一。
-     * 保留 0..1 区间，便于与 Embedding 余弦相似度共用 0.35 阈值。
-     * 长问题只命中零星虚词时不给高分，避免把无关资料误判为已覆盖。
+     * 关键词命中率 + 核心短语覆盖 + 目录块降权，结果保持 0..1 以共用 0.35 阈值。
+     * 长问题只命中零星虚词时不给高分，目录/提纲块不再压过给出定义与列举的正文块。
      */
-    private static double score(String text, List<String> terms, List<String> matched) {
+    static double score(String text, List<String> terms, List<String> matched, List<String> phrases) {
         if (text == null || text.isBlank() || matched.isEmpty()) return 0;
         String lower = text.toLowerCase(Locale.ROOT);
         double coverage = (double) matched.size() / terms.size();
         double density = Math.min(1.0, (double) matched.size() / Math.max(1, lower.length() / 40));
-        double result = Math.min(1.0, coverage * 0.75 + density * 0.25);
+        double base = Math.min(1.0, coverage * 0.75 + density * 0.25);
         if (terms.size() >= 3 && matched.size() < 2) {
-            result *= 0.4;
+            base *= 0.4;
+        }
+        double result = base;
+        if (phrases != null && !phrases.isEmpty()) {
+            long phraseHits = phrases.stream()
+                    .filter(phrase -> lower.contains(phrase.toLowerCase(Locale.ROOT)))
+                    .count();
+            double phraseCoverage = (double) phraseHits / phrases.size();
+            result = Math.min(1.0, base * 0.7 + phraseCoverage * 0.3);
+        }
+        if (looksLikeTableOfContents(text)) {
+            result *= TOC_PENALTY;
         }
         return result;
+    }
+
+    /** 按原始问题计算单块文本的相关性得分，便于检索质量回归验证。 */
+    static double score(String text, String question) {
+        List<String> terms = tokenize(question);
+        return score(text, terms, matchedTerms(text, terms), keyPhrases(question));
     }
 
     private Map<Long, User> loadUsers(List<Long> ids) {

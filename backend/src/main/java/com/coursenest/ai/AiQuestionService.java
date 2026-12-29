@@ -190,6 +190,8 @@ public class AiQuestionService {
      */
     private String generateWithLlm(String question, List<RepositoryRetriever.Hit> hits) {
         if (!llmChatClient.isConfigured()) {
+            log.warn("未配置 COURSENEST_AI_API_KEY，本次回答回退为抽取式；"
+                    + "如需真实大模型回答，请在启动服务的终端设置环境变量后重启");
             return null;
         }
         try {

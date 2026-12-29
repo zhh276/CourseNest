@@ -244,6 +244,49 @@ class AiLlmIntegrationTest {
         assertThat(CALL_COUNT.get()).isEqualTo(2);
     }
 
+    @Test
+    @DisplayName("带文件名引用的问句优先命中正文答案块而不是目录块")
+    void ranksAnswerChunkBeforeTableOfContents() throws Exception {
+        stubAnswer = "传统软件过程模型包括瀑布模型、快速原型模型、RAD 模型和演化模型 [1]。";
+        MockHttpSession owner = registerAndLogin("owner02");
+        long repositoryId = createRepository(owner, "软件工程", "SE201", "PUBLIC");
+        String toc = "1.1.2 典型例证（OS/360、火星火箭、联盟一号） 1.1.3 软件危机的表现（7 条） "
+                + "1.1.4 产生软件危机的原因（客观/主观） 1.1.5 消除软件危机的途径 1.1.2 软件工程 "
+                + "1.1.2.1 其他定义（NATO / IEEE） 1.1.2.2 软件工程发展的五个阶段 "
+                + "1.1.2.3 Boehm 七条基本原理 1.1.2.4 三要素：方法 / 工具 / 过程 "
+                + "1.1.2.5 传统方法学 vs 面向对象方法学 1.1.3 软件生命周期（三时期七阶段表） "
+                + "1.1.4 软件过程 1.4.2 传统过程模型 1.4.2 软件过程模型概述 ";
+        toc = toc.repeat(3);
+        String body = "软件过程是为了获得高质量软件所需要完成的一系列活动任务的框架，它规定了完成各项任务的工作步骤；"
+                + "定义了运用方法的顺序、应交付的文档资料、为保证软件质量和协调变化所需的管理措施，"
+                + "以及标志各阶段任务完成的里程碑。1.4.2 传统软件过程模型 典型的过程模型："
+                + "瀑布模型、快速原型模型、RAD 模型，以及演化模型（增量模型、螺旋模型）。"
+                + "瀑布模型（Waterfall Model）1970 年由 W. Royce 提出，是最早的软件开发模型。";
+        uploadDocxParagraphs(owner, repositoryId, "软件工程导论_期末开卷复习资料.docx", List.of(toc, body));
+        long conversationId = createConversation(owner, repositoryId);
+
+        MvcResult result = mockMvc.perform(ask(
+                        owner,
+                        repositoryId,
+                        conversationId,
+                        "关于「软件工程导论_期末开卷复习资料_第1-10章.docx」，传统软件过程模型有哪些"
+                ))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.covered").value(true))
+                .andExpect(jsonPath("$.data.answer", containsString("瀑布模型")))
+                .andReturn();
+
+        int first = lastUserPrompt.indexOf("[1] ");
+        assertThat(first).isGreaterThanOrEqualTo(0);
+        int second = lastUserPrompt.indexOf("[2] ", first + 1);
+        String firstChunk = lastUserPrompt.substring(
+                first, second > first ? second : lastUserPrompt.length());
+        assertThat(firstChunk)
+                .contains("传统软件过程模型")
+                .contains("瀑布模型")
+                .doesNotContain("OS/360");
+    }
+
     private org.springframework.test.web.servlet.RequestBuilder ask(
             MockHttpSession session,
             long repositoryId,
@@ -328,6 +371,34 @@ class AiLlmIntegrationTest {
         try (XWPFDocument document = new XWPFDocument();
              ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             document.createParagraph().createRun().setText(text);
+            document.write(output);
+            bytes = output.toByteArray();
+        }
+        mockMvc.perform(multipart("/api/repositories/{id}/contents/files", repositoryId)
+                        .file(new MockMultipartFile(
+                                "file",
+                                fileName,
+                                MediaType.APPLICATION_OCTET_STREAM_VALUE,
+                                bytes
+                        ))
+                        .session(session)
+                        .with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.parseStatus").value("SUCCESS"));
+    }
+
+    private void uploadDocxParagraphs(
+            MockHttpSession session,
+            long repositoryId,
+            String fileName,
+            List<String> paragraphs
+    ) throws Exception {
+        byte[] bytes;
+        try (XWPFDocument document = new XWPFDocument();
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            for (String paragraph : paragraphs) {
+                document.createParagraph().createRun().setText(paragraph);
+            }
             document.write(output);
             bytes = output.toByteArray();
         }

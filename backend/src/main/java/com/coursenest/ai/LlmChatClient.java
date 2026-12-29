@@ -58,6 +58,8 @@ public class LlmChatClient {
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(connectTimeoutMs))
                 .build();
+        log.info("AI 模型客户端初始化：configured={}, baseUrl={}, model={}",
+                isConfigured(), baseUrl, model);
     }
 
     public boolean isConfigured() {
