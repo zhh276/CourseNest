@@ -33,6 +33,7 @@
     <input type="file" id="file-input" multiple accept=".pdf,.pptx,.docx" class="hidden">
 
     <div id="upload-list" style="margin-top:20px"></div>
+    <div id="upload-result" class="notice upload-result hidden" role="status"></div>
     <div class="modal-actions" style="margin-top:20px">
       <button class="btn btn-ghost" id="btn-cancel">取消</button>
       <button class="btn btn-primary" id="btn-start" disabled>开始上传</button>
@@ -53,9 +54,12 @@
   var dropzone = document.getElementById('dropzone');
   var fileInput = document.getElementById('file-input');
   var btnStart = document.getElementById('btn-start');
+  var btnCancel = document.getElementById('btn-cancel');
+  var resultEl = document.getElementById('upload-result');
   var preselect = new URLSearchParams(window.location.search).get('repo') || '';
   var pending = [];
   var me = null;
+  var uploadCompleted = false;
 
   Promise.all([API.getCurrentUser(), API.getRepos()]).then(function (res) {
     me = res[0];
@@ -87,7 +91,7 @@
   }
 
   select.addEventListener('change', syncVisibility);
-  document.getElementById('btn-cancel').addEventListener('click', function () {
+  btnCancel.addEventListener('click', function () {
     var repoId = select.value || preselect;
     if (repoId) {
       window.location.href = 'repo-detail.html?id=' + encodeURIComponent(repoId);
@@ -95,6 +99,25 @@
       window.history.back();
     }
   });
+
+  function resetUpload() {
+    uploadCompleted = false;
+    pending = [];
+    fileInput.value = '';
+    list.innerHTML = '';
+    resultEl.textContent = '';
+    resultEl.className = 'notice upload-result hidden';
+    btnStart.disabled = true;
+    btnStart.textContent = '开始上传';
+    btnCancel.textContent = '取消';
+  }
+
+  function showUploadResult(text, type) {
+    resultEl.innerHTML = '<span>' + (type === 'success' ? '✓' : '!') + '</span><span>' +
+      UI.esc(text) + '</span>';
+    resultEl.className = 'notice upload-result' +
+      (type === 'success' ? ' notice-success' : (type === 'danger' ? ' notice-danger' : ''));
+  }
 
   dropzone.addEventListener('click', function () { fileInput.click(); });
   ['dragenter', 'dragover'].forEach(function (evt) {
@@ -109,6 +132,7 @@
   function handleFiles(files) {
     var arr = Array.prototype.slice.call(files);
     if (!arr.length) { return; }
+    if (uploadCompleted) { resetUpload(); }
     if (pending.length + arr.length > 10) { alert('单次 ≤ 10 个文件'); return; }
     var oversized = arr.filter(function (f) { return f.size > 50 * 1024 * 1024; });
     if (oversized.length) { alert('单文件 ≤ 50 MB：' + oversized.map(function (f) { return f.name; }).join('、')); return; }
@@ -140,14 +164,23 @@
   }
 
   btnStart.addEventListener('click', function () {
+    if (uploadCompleted) {
+      resetUpload();
+      return;
+    }
     if (!pending.length) { return; }
     btnStart.disabled = true;
     btnStart.textContent = '上传中…';
+    resultEl.className = 'notice upload-result hidden';
+    resultEl.textContent = '';
     // POST /api/repositories/{id}/contents/files/batch，后端逐文件处理，单文件失败不阻塞
     API.uploadFiles(select.value, pending).then(function (results) {
+      var successCount = 0;
+      var failedCount = 0;
       results.forEach(function (r) {
         var i = r.index;
         var okStatus = r.ok ? (r.data && r.data.parseStatus) || 'SUCCESS' : 'FAILED';
+        if (okStatus === 'FAILED') { failedCount++; } else { successCount++; }
         var bar = document.getElementById('bar-' + i);
         var st = document.getElementById('st-' + i);
         var extra = document.getElementById('extra-' + i);
@@ -170,10 +203,29 @@
           }
         });
       });
-      btnStart.disabled = false;
-      btnStart.textContent = '开始上传';
+      if (failedCount === 0) {
+        uploadCompleted = true;
+        showUploadResult('上传成功，共 ' + successCount + ' 个文件。', 'success');
+        btnStart.disabled = false;
+        btnStart.textContent = '继续上传';
+        btnCancel.textContent = '返回仓库';
+      } else if (successCount > 0) {
+        showUploadResult(
+          '上传完成：成功 ' + successCount + ' 个，失败 ' + failedCount + ' 个，请处理失败文件后重试。',
+          'warning'
+        );
+        btnStart.disabled = false;
+        btnStart.textContent = '重新上传';
+        btnCancel.textContent = '返回仓库';
+      } else {
+        showUploadResult('上传失败：' + failedCount + ' 个文件处理失败，请重试。', 'danger');
+        btnStart.disabled = false;
+        btnStart.textContent = '重新上传';
+        btnCancel.textContent = '返回仓库';
+      }
     }).catch(function (err) {
       alert(err.message || '上传失败');
+      showUploadResult(err.message || '上传失败，请稍后重试。', 'danger');
       btnStart.disabled = false;
       btnStart.textContent = '开始上传';
     });
