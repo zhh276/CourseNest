@@ -269,6 +269,7 @@ public class AiQuestionService {
         for (RepositoryRetriever.Hit hit : hits) {
             responses.add(new CitationResponse(
                     hit.chunkId(),
+                    hit.contentId(),
                     hit.fileName(),
                     hit.uploader(),
                     hit.position(),

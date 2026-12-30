@@ -99,8 +99,9 @@
   function citationHtml(c) {
     var chunk = window.MOCK && window.MOCK.chunks
       ? window.MOCK.chunks.find(function (x) { return x.id === c.chunkId; }) : null;
-    var link = chunk
-      ? '<a href="content-detail.html?id=' + chunk.contentId + '">查看原文 →</a>'
+    var contentId = c.contentId || (chunk && chunk.contentId);
+    var link = contentId
+      ? '<a href="content-detail.html?id=' + encodeURIComponent(contentId) + '">查看原文 →</a>'
       : '<span>查看原文 →</span>';
     return '<div class="citation-card"><div class="cite-head"><span>来源 1</span>' + link + '</div>' +
       '<div class="cite-meta">' + UI.esc(c.fileName) + '　' + UI.esc(c.uploader) + ' · ' + UI.esc(c.position) + '</div>' +

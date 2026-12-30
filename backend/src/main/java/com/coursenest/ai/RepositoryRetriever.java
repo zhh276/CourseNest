@@ -198,7 +198,7 @@ public class RepositoryRetriever {
             if (content == null) continue;
             User author = users.get(content.getAuthorId());
             responses.add(new com.coursenest.ai.dto.CitationResponse(
-                    chunk.getId(), content.getTitle(),
+                    chunk.getId(), content.getId(), content.getTitle(),
                     author == null ? null : author.getUsername(),
                     DocumentLocationFormatter.compact(chunk.getLocationLabel()),
                     excerpt(chunk.getTextContent(), 120, List.of())
