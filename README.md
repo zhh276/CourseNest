@@ -14,6 +14,7 @@ CourseNest 是一个面向校园课程的仓库协作平台。本仓库包含后
 - 公开仓库、私密仓库、所有者和管理员的统一权限控制。
 - 仓库创建、更新、可见性切换、编号修改和删除的审计记录。
 - 管理员公开仓库审计列表和所有者本人仓库审计查询，支持筛选、分页。
+- 个人错题与学习记录，支持新增、编辑、删除、筛选、分页、复盘状态和统计。
 - 管理员公开课程列表，以及集中的改名、改编号、内容查看/删除和仓库删除接口。
 - 管理员可在管理端批量创建最多 50 个公开课程仓库，单条失败时整批回滚。
 - 管理端仓库列表、仓库内容治理下级页面和审计查询页面。
@@ -24,7 +25,7 @@ CourseNest 是一个面向校园课程的仓库协作平台。本仓库包含后
 - H2 自动化测试和可选的本地 MySQL 集成测试。
 - 提供 Dockerfile 和 Docker Compose 一键部署，包含后端与 MySQL。
 
-以下模块尚未完成：文本 Embedding、知识点和错题学习记录。
+以下模块尚未完成：文本 Embedding、结构化知识点和客观题自测。
 
 ## 技术栈
 
@@ -88,6 +89,7 @@ CourseNest 是一个面向校园课程的仓库协作平台。本仓库包含后
 002_limit_username_to_15.sql
 003_repository_soft_delete_and_release_code.sql
 004_create_audit_logs.sql
+005_create_learning_records.sql
 ```
 
 可以使用 MySQL Workbench、数据库管理工具或本机 MySQL 客户端执行上述 SQL 文件。
@@ -209,6 +211,18 @@ GET /api/admin/repositories/audits           管理员查询当前公开仓库�
 ```
 
 支持 `repositoryId`（仅管理员列表）、`action`、`operatorId`、`startTime`、`endTime`、`page`、`size` 参数。默认每页 20 条，最大 100 条，按时间倒序返回；仓库转为私密或软删除后，管理员立即无法查询其审计。
+
+### 错题与学习记录
+
+```text
+GET    /api/learning-records                 查询、筛选、分页和个人统计
+POST   /api/learning-records                 新增错题
+PUT    /api/learning-records/{recordId}      修改知识点、题目和错因
+PATCH  /api/learning-records/{recordId}/reviewed  标记或取消已复盘
+DELETE /api/learning-records/{recordId}      删除错题
+```
+
+记录仅当前登录用户可见，新增时必须关联当前用户可访问的仓库。列表支持 `repositoryId`、`knowledgePoint`、`reviewed`、`page`、`size` 参数。
 
 ## 测试
 

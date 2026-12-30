@@ -18,7 +18,7 @@ frontend/
 ├── upload.html             资料上传（LF-S08）
 ├── ai-chat.html            课程内 AI 问答（LF-S09）
 ├── conversations.html      个人对话记录（S10）
-├── mistakes.html           错题复盘（仅前端演示，后端 learning_record 待实现）
+├── mistakes.html           错题与学习记录（筛选、分页、编辑、删除和复盘）
 ├── admin.html              管理端内容治理（公开仓库列表、搜索、分页）
 ├── admin-repo.html         管理端仓库内容治理（类型筛选、内容删除、仓库删除）
 ├── audits.html             管理员审计查询（筛选、分页、变更详情）
@@ -101,7 +101,7 @@ var MOCK = false;  // true = 演示数据；false = 调用 dev 真实后端
 | `getAdminContents(repoId, type)` | `GET /api/admin/repositories/{id}/contents` | 已实现 |
 | `deleteAdminContent(id)` / `deleteAdminRepo(id)` | `DELETE /api/admin/contents/{id}` / `DELETE /api/admin/repositories/{id}` | 已实现 |
 | `getAdminAudits(params)` | `GET /api/admin/repositories/audits` | 已实现 |
-| `getMistakes()` / `addMistake()` / `markReviewed()` | 错题复盘 | 后端 `learning_record` 待实现，当前仅 mock |
+| `getMistakes(params)` / `addMistake()` / `updateMistake()` / `markReviewed()` / `deleteMistake()` | `GET`/`POST /api/learning-records`、`PUT`/`DELETE /api/learning-records/{id}`、`PATCH /api/learning-records/{id}/reviewed` | 已实现 |
 
 ## 字段与枚举约定（对齐 dev 后端 DTO）
 
@@ -130,6 +130,6 @@ var MOCK = false;  // true = 演示数据；false = 调用 dev 真实后端
 
 ## 已知边界
 
-- 错题复盘（P8）仅前端 mock；后端 `learning_record` 建表并对齐后可切真实接口。
+- 错题与学习记录已接入后端；知识点自动生成、客观题自测和间隔复习计划尚未实现。
 - 管理端页面只对管理员开放；服务端权限由 `/api/admin/**` 强制校验，前端隐藏不作为安全边界。
 - 端到端测试 T01–T22 的执行状态见 `doc/E2E测试结果.md`。
