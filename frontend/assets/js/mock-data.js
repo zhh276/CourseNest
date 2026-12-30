@@ -43,7 +43,7 @@ window.MOCK = {
     { id: 4, repositoryId: 2, actorId: 3, action: 'CREATE_REPOSITORY', targetType: 'REPOSITORY', targetId: 2, targetName: '线性代数课程仓库', targetCourseCode: 'CS-102', beforeData: null, afterData: { name: '线性代数课程仓库', visibility: 'PUBLIC' }, result: 'SUCCESS', createdAt: '2026-09-05T10:00:00' }
   ],
 
-  // 错题复盘（后端 learning_record 尚未实现，字段按需求报告 UC-05 推定）
+  // 错题与学习记录（字段与 LearningRecordResponse 对齐）
   learningRecords: [
     { id: 1, userId: 1, repositoryId: 1, knowledgePoint: '洛必达法则', question: '0/0 型未定式什么时候不能直接洛必达？', reason: '忘记先验证分母导数不为零', reviewed: false, createdAt: '2026-11-29T21:10:00' },
     { id: 2, userId: 1, repositoryId: 1, knowledgePoint: '变上限积分', question: '上下限都是函数时求导，为什么要乘以上下限的导数？', reason: '', reviewed: false, createdAt: '2026-11-30T15:42:00' },

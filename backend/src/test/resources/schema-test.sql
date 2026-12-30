@@ -5,6 +5,7 @@ DROP TABLE IF EXISTS document_chunks;
 DROP TABLE IF EXISTS audit_logs;
 DROP TABLE IF EXISTS repository_files;
 DROP TABLE IF EXISTS repository_contents;
+DROP TABLE IF EXISTS learning_records;
 DROP TABLE IF EXISTS course_repositories;
 DROP TABLE IF EXISTS users;
 
@@ -35,6 +36,21 @@ CREATE TABLE course_repositories (
     CONSTRAINT fk_repositories_owner FOREIGN KEY (owner_id) REFERENCES users(id),
     CONSTRAINT fk_repositories_deleted_by FOREIGN KEY (deleted_by) REFERENCES users(id),
     CONSTRAINT uk_repositories_active_course_code_key UNIQUE (active_course_code_key)
+);
+
+CREATE TABLE learning_records (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    repository_id BIGINT NOT NULL,
+    knowledge_point VARCHAR(128) NOT NULL,
+    question TEXT NOT NULL,
+    reason VARCHAR(1000),
+    reviewed BOOLEAN NOT NULL DEFAULT FALSE,
+    reviewed_at TIMESTAMP DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_learning_records_user FOREIGN KEY (user_id) REFERENCES users(id),
+    CONSTRAINT fk_learning_records_repository FOREIGN KEY (repository_id) REFERENCES course_repositories(id)
 );
 
 CREATE TABLE audit_logs (

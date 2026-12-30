@@ -361,7 +361,14 @@
           answer: '当两个无穷小量比值的极限为 1 时，可以在乘除运算中使用等价替换。\n需要注意，加减运算中直接替换可能导致结果错误。',
           citations: chunks.map(function (c) {
             var content = DB.contents.find(function (x) { return x.id === c.contentId; });
-            return { chunkId: c.id, fileName: content.title, uploader: content.authorUsername, position: c.locationLabel, quote: c.textContent };
+            return {
+              chunkId: c.id,
+              contentId: content.id,
+              fileName: content.title,
+              uploader: content.authorUsername,
+              position: c.locationLabel,
+              quote: c.textContent
+            };
           })
         };
       }
@@ -522,38 +529,161 @@
     });
   }
 
-  /* ---------- 错题复盘（后端 learning_record 尚未实现，仅 mock） ---------- */
-  function getMistakes(repoId) {
+  /* ---------- 错题与学习记录 ---------- */
+  function mistakeResponse(record) {
+    var copy = clone(record);
+    var repo = DB.repositories.find(function (r) {
+      return String(r.id) === String(record.repositoryId);
+    });
+    copy.repositoryName = repo ? repo.name : '未知仓库';
+    return copy;
+  }
+
+  function mockMistakePage(params) {
+    params = params || {};
+    var userId = DB.currentUserId;
+    var own = (DB.learningRecords || []).filter(function (item) {
+      return item.userId === userId;
+    });
+    var points = own.map(function (item) { return item.knowledgePoint; })
+      .filter(function (point, index, list) { return list.indexOf(point) === index; })
+      .sort();
+    var reviewedFilter = null;
+    if (params.reviewed !== undefined && params.reviewed !== null && params.reviewed !== '') {
+      reviewedFilter = params.reviewed === true || params.reviewed === 'true';
+    }
+    var filtered = own.filter(function (item) {
+      if (params.repositoryId && String(item.repositoryId) !== String(params.repositoryId)) { return false; }
+      if (params.knowledgePoint && item.knowledgePoint !== params.knowledgePoint) { return false; }
+      if (reviewedFilter !== null && !!item.reviewed !== reviewedFilter) { return false; }
+      return true;
+    }).sort(function (a, b) {
+      return String(b.createdAt).localeCompare(String(a.createdAt)) || b.id - a.id;
+    });
+    var page = Number(params.page || 1);
+    var size = Number(params.size || 20);
+    var start = (page - 1) * size;
+    var unreviewed = own.filter(function (item) { return !item.reviewed; }).length;
+    return {
+      records: filtered.slice(start, start + size).map(mistakeResponse),
+      total: filtered.length,
+      page: page,
+      size: size,
+      totalPages: filtered.length ? Math.ceil(filtered.length / size) : 0,
+      summary: {
+        total: own.length,
+        unreviewed: unreviewed,
+        reviewed: own.length - unreviewed,
+        knowledgePointCount: points.length,
+        knowledgePoints: points
+      }
+    };
+  }
+
+  function getMistakes(params) {
+    if (!MOCK) {
+      return request('/learning-records' + queryString(params));
+    }
     return delay(80).then(function () {
-      return DB.learningRecords.filter(function (x) {
-        return x.userId === DB.currentUserId && (!repoId || String(x.repositoryId) === String(repoId));
-      }).map(function (x) {
-        var o = clone(x);
-        var repo = DB.repositories.find(function (r) { return r.id === x.repositoryId; });
-        o.repoName = repo ? repo.name : '未知仓库';
-        return o;
-      });
+      return clone(mockMistakePage(params));
     });
   }
 
   function addMistake(data) {
+    if (!MOCK) {
+      return mutate('POST', '/learning-records', {
+        repositoryId: Number(data.repositoryId),
+        knowledgePoint: data.knowledgePoint,
+        question: data.question,
+        reason: data.reason || ''
+      });
+    }
     return delay(80).then(function () {
-      var id = Math.max.apply(null, [0].concat(DB.learningRecords.map(function (x) { return x.id; }))) + 1;
+      var me = DB.users[DB.currentUserId];
+      var repo = visibleRepos(me).find(function (item) {
+        return String(item.id) === String(data.repositoryId);
+      });
+      if (!repo) {
+        throw { type: 'not-found', status: 404, message: '无法访问该仓库，或你无权访问' };
+      }
+      var id = Math.max.apply(null, [0].concat(DB.learningRecords.map(function (x) {
+        return x.id;
+      }))) + 1;
       var rec = {
-        id: id, userId: DB.currentUserId, repositoryId: Number(data.repositoryId),
-        knowledgePoint: data.knowledgePoint, question: data.question, reason: data.reason || '',
-        reviewed: false, createdAt: now()
+        id: id,
+        userId: DB.currentUserId,
+        repositoryId: Number(data.repositoryId),
+        knowledgePoint: data.knowledgePoint,
+        question: data.question,
+        reason: data.reason || null,
+        reviewed: false,
+        reviewedAt: null,
+        createdAt: now(),
+        updatedAt: now()
       };
       DB.learningRecords.unshift(rec);
-      return clone(rec);
+      return clone(mistakeResponse(rec));
+    });
+  }
+
+  function updateMistake(id, data) {
+    if (!MOCK) {
+      return mutate('PUT', '/learning-records/' + encodeURIComponent(id), {
+        knowledgePoint: data.knowledgePoint,
+        question: data.question,
+        reason: data.reason || ''
+      });
+    }
+    return delay(60).then(function () {
+      var rec = DB.learningRecords.find(function (x) {
+        return String(x.id) === String(id) && x.userId === DB.currentUserId;
+      });
+      if (!rec) {
+        throw { type: 'not-found', status: 404, message: '学习记录不存在' };
+      }
+      rec.knowledgePoint = data.knowledgePoint;
+      rec.question = data.question;
+      rec.reason = data.reason || null;
+      rec.updatedAt = now();
+      return clone(mistakeResponse(rec));
     });
   }
 
   function markReviewed(id, reviewed) {
+    if (!MOCK) {
+      return mutate(
+        'PATCH',
+        '/learning-records/' + encodeURIComponent(id) + '/reviewed',
+        { reviewed: !!reviewed }
+      );
+    }
     return delay(60).then(function () {
-      var rec = DB.learningRecords.find(function (x) { return String(x.id) === String(id); });
-      if (rec) { rec.reviewed = !!reviewed; }
-      return { ok: true, reviewed: !!reviewed };
+      var rec = DB.learningRecords.find(function (x) {
+        return String(x.id) === String(id) && x.userId === DB.currentUserId;
+      });
+      if (!rec) {
+        throw { type: 'not-found', status: 404, message: '学习记录不存在' };
+      }
+      rec.reviewed = !!reviewed;
+      rec.reviewedAt = rec.reviewed ? now() : null;
+      rec.updatedAt = now();
+      return clone(mistakeResponse(rec));
+    });
+  }
+
+  function deleteMistake(id) {
+    if (!MOCK) {
+      return mutate('DELETE', '/learning-records/' + encodeURIComponent(id));
+    }
+    return delay(60).then(function () {
+      var before = DB.learningRecords.length;
+      DB.learningRecords = DB.learningRecords.filter(function (item) {
+        return !(String(item.id) === String(id) && item.userId === DB.currentUserId);
+      });
+      if (DB.learningRecords.length === before) {
+        throw { type: 'not-found', status: 404, message: '学习记录不存在' };
+      }
+      return null;
     });
   }
 
@@ -571,6 +701,8 @@
     getAdminRepos: getAdminRepos, getAdminRepo: getAdminRepo,
     getAdminContents: getAdminContents, deleteAdminContent: deleteAdminContent,
     deleteAdminRepo: deleteAdminRepo, getAdminAudits: getAdminAudits,
-    getMistakes: getMistakes, addMistake: addMistake, markReviewed: markReviewed
+    getMistakes: getMistakes, addMistake: addMistake,
+    updateMistake: updateMistake, markReviewed: markReviewed,
+    deleteMistake: deleteMistake
   };
 })();

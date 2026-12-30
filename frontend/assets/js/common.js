@@ -16,7 +16,8 @@
   var NAV = [
     { href: 'index.html', label: '发现公开仓库', icon: '◈', key: 'home' },
     { href: 'index.html?tab=mine', label: '我的仓库', icon: '▤', key: 'mine' },
-    { href: 'conversations.html', label: '对话记录', icon: '✦', key: 'conversations' }
+    { href: 'conversations.html', label: '对话记录', icon: '✦', key: 'conversations' },
+    { href: 'mistakes.html', label: '错题复盘', icon: '◎', key: 'mistakes' }
   ];
 
   function topbarHtml(me) {

@@ -14,7 +14,7 @@
   <div class="page-head">
     <div>
       <h1 class="page-title">错题与复盘</h1>
-      <p class="page-sub">错题可绑定知识点，错因可留空；支持按知识点筛选、标记已复盘与继续练习。</p>
+      <p class="page-sub">错题保存到个人学习记录，支持筛选、编辑、标记复盘与继续练习。</p>
     </div>
     <button class="btn btn-primary" id="btn-add">+ 记录错题</button>
   </div>
@@ -22,7 +22,12 @@
   <div class="stats" id="stats"></div>
 
   <div class="toolbar">
-    <select class="search" id="filter-repo" style="flex:0 0 220px"></select>
+    <div class="searchable-select" id="repo-filter">
+      <input class="search" id="filter-repo-text" placeholder="全部仓库（可搜索）" autocomplete="off">
+      <button class="searchable-select-toggle" id="filter-repo-toggle" type="button" aria-label="展开仓库列表">▼</button>
+      <div class="searchable-select-menu hidden" id="filter-repo-menu"></div>
+      <input type="hidden" id="filter-repo" value="">
+    </div>
     <select class="search" id="filter-point" style="flex:0 0 180px"></select>
     <div class="tabs">
       <button class="tab active" data-filter="all">全部</button>
@@ -32,6 +37,7 @@
   </div>
 
   <div id="list"></div>
+  <div class="pager" id="pager"></div>
 </main>
 </div>
 
@@ -43,35 +49,92 @@
   UI.renderShell('mistakes.html');
   var listEl = document.getElementById('list');
   var filterRepo = document.getElementById('filter-repo');
+  var repoFilter = document.getElementById('repo-filter');
+  var filterRepoText = document.getElementById('filter-repo-text');
+  var filterRepoMenu = document.getElementById('filter-repo-menu');
+  var filterRepoToggle = document.getElementById('filter-repo-toggle');
   var filterPoint = document.getElementById('filter-point');
+  var pager = document.getElementById('pager');
   var statusFilter = 'all';
-  var all = [];
+  var repos = [];
+  var records = [];
+  var page = 1;
+  var size = 12;
 
-  Promise.all([API.getMistakes(), API.getRepos()]).then(function (res) {
-    all = res[0];
-    var repos = res[1];
-    filterRepo.innerHTML = '<option value="">全部仓库</option>' + repos.map(function (r) {
-      return '<option value="' + r.id + '">' + UI.esc(r.name) + '</option>';
-    }).join('');
-    var points = [];
-    all.forEach(function (x) { if (points.indexOf(x.knowledgePoint) < 0) { points.push(x.knowledgePoint); } });
-    filterPoint.innerHTML = '<option value="">全部知识点</option>' + points.map(function (p) {
+  function handleError(err) {
+    if (err && err.status === 401) {
+      window.location.href = 'login.html';
+      return;
+    }
+    if (err && err.status === 403) {
+      UI.goError('forbidden');
+      return;
+    }
+    alert(err && err.message ? err.message : '加载失败，请稍后重试');
+  }
+
+  function renderStats(summary) {
+    document.getElementById('stats').innerHTML =
+      '<div class="stat"><div class="stat-num">' + summary.total + '</div><div class="stat-label">错题总数</div></div>' +
+      '<div class="stat"><div class="stat-num">' + summary.unreviewed + '</div><div class="stat-label">待复盘</div></div>' +
+      '<div class="stat"><div class="stat-num">' + summary.reviewed + '</div><div class="stat-label">已复盘</div></div>' +
+      '<div class="stat"><div class="stat-num">' + summary.knowledgePointCount + '</div><div class="stat-label">知识点数</div></div>';
+  }
+
+  function renderPointOptions(points) {
+    var current = filterPoint.value;
+    filterPoint.innerHTML = '<option value="">全部知识点</option>' + (points || []).map(function (p) {
       return '<option value="' + UI.esc(p) + '">' + UI.esc(p) + '</option>';
     }).join('');
-    renderStats();
-    render();
-  });
+    if (current && (points || []).indexOf(current) >= 0) {
+      filterPoint.value = current;
+    }
+  }
 
-  function renderStats() {
-    var total = all.length;
-    var unreviewed = all.filter(function (x) { return !x.reviewed; }).length;
-    var points = {};
-    all.forEach(function (x) { points[x.knowledgePoint] = 1; });
-    document.getElementById('stats').innerHTML =
-      '<div class="stat"><div class="stat-num">' + total + '</div><div class="stat-label">错题总数</div></div>' +
-      '<div class="stat"><div class="stat-num">' + unreviewed + '</div><div class="stat-label">待复盘</div></div>' +
-      '<div class="stat"><div class="stat-num">' + (total - unreviewed) + '</div><div class="stat-label">已复盘</div></div>' +
-      '<div class="stat"><div class="stat-num">' + Object.keys(points).length + '</div><div class="stat-label">知识点数</div></div>';
+  function repoLabel(repo) {
+    return repo.courseCode + ' · ' + repo.name;
+  }
+
+  function renderRepoMenu(keyword) {
+    var kw = String(keyword || '').trim().toLowerCase();
+    var matches = repos.filter(function (repo) {
+      return !kw ||
+        String(repo.name || '').toLowerCase().indexOf(kw) >= 0 ||
+        String(repo.courseCode || '').toLowerCase().indexOf(kw) >= 0;
+    });
+    var html = '<button type="button" class="searchable-select-option' +
+      (!filterRepo.value ? ' active' : '') + '" data-repo-id="">全部仓库</button>';
+    html += matches.map(function (repo) {
+      return '<button type="button" class="searchable-select-option' +
+        (String(filterRepo.value) === String(repo.id) ? ' active' : '') +
+        '" data-repo-id="' + repo.id + '">' +
+        '<span>' + UI.esc(repo.name) + '</span>' +
+        '<small>' + UI.esc(repo.courseCode) + '</small></button>';
+    }).join('');
+    if (kw && !matches.length) {
+      html += '<div class="searchable-select-empty">没有匹配的仓库</div>';
+    }
+    filterRepoMenu.innerHTML = html;
+  }
+
+  function openRepoMenu(showAll) {
+    renderRepoMenu(showAll ? '' : filterRepoText.value);
+    filterRepoMenu.classList.remove('hidden');
+  }
+
+  function closeRepoMenu() {
+    filterRepoMenu.classList.add('hidden');
+  }
+
+  function chooseRepo(repoId) {
+    filterRepo.value = repoId || '';
+    var selected = repos.find(function (repo) {
+      return String(repo.id) === String(repoId);
+    });
+    filterRepoText.value = selected ? repoLabel(selected) : '';
+    closeRepoMenu();
+    page = 1;
+    loadRecords();
   }
 
   function cardHtml(x) {
@@ -83,39 +146,131 @@
       '</div>' +
       '<p class="mistake-q">' + UI.esc(x.question) + '</p>' +
       '<div class="item-sub">错因：' + (x.reason ? UI.esc(x.reason) : '<span style="color:var(--muted)">（未填写）</span>') + '</div>' +
-      '<div class="repo-meta"><span>仓库：' + UI.esc(x.repoName) + '</span><span>记录于：' + (x.createdAt || '').slice(0, 10) + '</span></div>' +
+      '<div class="repo-meta"><span>仓库：' + UI.esc(x.repositoryName || '未知仓库') + '</span><span>记录于：' + (x.createdAt || '').slice(0, 10) + '</span></div>' +
       '<div class="mistake-actions">' +
       '<button class="btn btn-sm btn-ghost" data-act="practice">继续练习</button>' +
+      '<button class="btn btn-sm btn-ghost" data-act="edit">编辑</button>' +
       '<button class="btn btn-sm ' + (x.reviewed ? 'btn-ghost' : 'btn-primary') + '" data-act="review">' +
       (x.reviewed ? '取消复盘' : '标记已复盘') + '</button>' +
+      '<button class="btn btn-sm btn-danger" data-act="delete">删除</button>' +
       '</div></article>';
   }
 
-  function render() {
-    var repoId = filterRepo.value;
-    var point = filterPoint.value;
-    var list = all.filter(function (x) {
-      if (repoId && String(x.repositoryId) !== String(repoId)) { return false; }
-      if (point && x.knowledgePoint !== point) { return false; }
-      if (statusFilter === 'unreviewed' && x.reviewed) { return false; }
-      if (statusFilter === 'reviewed' && !x.reviewed) { return false; }
-      return true;
-    });
-    if (!list.length) {
+  function renderList() {
+    if (!records.length) {
       listEl.innerHTML = '<div class="empty"><div class="empty-icon">◇</div><div>没有符合条件的错题</div></div>';
       return;
     }
-    listEl.innerHTML = '<div class="grid">' + list.map(cardHtml).join('') + '</div>';
+    listEl.innerHTML = '<div class="grid">' + records.map(cardHtml).join('') + '</div>';
   }
 
-  filterRepo.addEventListener('change', render);
-  filterPoint.addEventListener('change', render);
+  function renderPager(data) {
+    var pages = Math.max(1, Number(data.totalPages || 0));
+    pager.innerHTML = '<span>共 ' + data.total + ' 条 · 第 ' + page + ' / ' + pages + ' 页</span>' +
+      '<button class="btn btn-ghost" id="mistake-prev"' + (page <= 1 ? ' disabled' : '') + '>上一页</button>' +
+      '<button class="btn btn-ghost" id="mistake-next"' + (page >= pages ? ' disabled' : '') + '>下一页</button>';
+    document.getElementById('mistake-prev').addEventListener('click', function () {
+      if (page > 1) { page--; loadRecords(); }
+    });
+    document.getElementById('mistake-next').addEventListener('click', function () {
+      if (page < pages) { page++; loadRecords(); }
+    });
+  }
+
+  function loadRecords() {
+    var params = {
+      repositoryId: filterRepo.value || undefined,
+      knowledgePoint: filterPoint.value || undefined,
+      page: page,
+      size: size
+    };
+    if (statusFilter === 'unreviewed') { params.reviewed = false; }
+    if (statusFilter === 'reviewed') { params.reviewed = true; }
+    return API.getMistakes(params).then(function (data) {
+      records = data.records || [];
+      renderStats(data.summary || {
+        total: 0, unreviewed: 0, reviewed: 0, knowledgePointCount: 0
+      });
+      renderPointOptions((data.summary && data.summary.knowledgePoints) || []);
+      renderList();
+      renderPager(data);
+    }).catch(handleError);
+  }
+
+  function load() {
+    API.getRepos().then(function (list) {
+      repos = list || [];
+      filterRepo.value = '';
+      filterRepoText.value = '';
+      renderRepoMenu('');
+      return loadRecords();
+    }).catch(handleError);
+  }
+
+  filterRepoText.addEventListener('focus', function () {
+    openRepoMenu(true);
+  });
+  filterRepoText.addEventListener('input', function () {
+    var hadSelection = !!filterRepo.value;
+    filterRepo.value = '';
+    openRepoMenu(false);
+    if (hadSelection) {
+      page = 1;
+      loadRecords();
+    }
+  });
+  filterRepoText.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') {
+      closeRepoMenu();
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      var firstRepo = filterRepoMenu.querySelector('[data-repo-id]:not([data-repo-id=""])');
+      if (firstRepo) {
+        chooseRepo(firstRepo.getAttribute('data-repo-id'));
+      } else if (!filterRepoText.value.trim()) {
+        chooseRepo('');
+      }
+    }
+  });
+  filterRepoToggle.addEventListener('click', function (event) {
+    event.stopPropagation();
+    if (filterRepoMenu.classList.contains('hidden')) {
+      openRepoMenu(true);
+      filterRepoText.focus();
+    } else {
+      closeRepoMenu();
+    }
+  });
+  filterRepoMenu.addEventListener('mousedown', function (event) {
+    event.preventDefault();
+  });
+  filterRepoMenu.addEventListener('click', function (event) {
+    var option = event.target.closest('[data-repo-id]');
+    if (option) {
+      chooseRepo(option.getAttribute('data-repo-id'));
+    }
+  });
+  document.addEventListener('click', function (event) {
+    if (!repoFilter.contains(event.target)) {
+      closeRepoMenu();
+      if (!filterRepo.value) {
+        filterRepoText.value = '';
+      }
+    }
+  });
+  filterPoint.addEventListener('change', function () {
+    page = 1;
+    loadRecords();
+  });
   document.querySelectorAll('.tab').forEach(function (t) {
     t.addEventListener('click', function () {
       document.querySelectorAll('.tab').forEach(function (x) { x.classList.remove('active'); });
       t.classList.add('active');
       statusFilter = t.getAttribute('data-filter');
-      render();
+      page = 1;
+      loadRecords();
     });
   });
 
@@ -125,57 +280,109 @@
     var card = btn.closest('.mistake-card');
     var id = card.getAttribute('data-id');
     var act = btn.getAttribute('data-act');
+    var rec = records.find(function (x) { return String(x.id) === String(id); });
+    if (!rec) { return; }
     if (act === 'review') {
-      var rec = all.find(function (x) { return String(x.id) === String(id); });
-      API.markReviewed(id, !rec.reviewed).then(function () {
-        rec.reviewed = !rec.reviewed;
-        renderStats();
-        render();
-      });
+      API.markReviewed(id, !rec.reviewed).then(loadRecords).catch(handleError);
     } else if (act === 'practice') {
-      var r = all.find(function (x) { return String(x.id) === String(id); });
-      window.location.href = 'ai-chat.html?repo=' + r.repositoryId + '&q=' + encodeURIComponent(r.question);
+      window.location.href = 'ai-chat.html?repo=' + rec.repositoryId +
+        '&q=' + encodeURIComponent(rec.question);
+    } else if (act === 'edit') {
+      openRecordModal(rec);
+    } else if (act === 'delete') {
+      UI.confirmDialog(
+        '删除错题',
+        '将删除“' + rec.question + '”，删除后无法恢复。',
+        '确认删除',
+        true
+      ).then(function (ok) {
+        if (!ok) { return; }
+        API.deleteMistake(id).then(function () {
+          if (records.length === 1 && page > 1) { page--; }
+          return loadRecords();
+        }).catch(handleError);
+      });
     }
   });
 
-  document.getElementById('btn-add').addEventListener('click', function () {
+  function openRecordModal(record) {
+    var editing = !!record;
     var mask = document.createElement('div');
     mask.className = 'modal-mask';
-    mask.innerHTML = '<div class="modal"><h3>记录错题</h3>' +
-      '<label class="field-label" for="m-repo">所属仓库</label><select class="field-input" id="m-repo"></select>' +
-      '<label class="field-label" for="m-point">知识点</label><input class="field-input" id="m-point" placeholder="例如：洛必达法则">' +
-      '<label class="field-label" for="m-q">题目 / 疑问</label><textarea class="field-input" id="m-q" rows="3" placeholder="记录题目或疑问"></textarea>' +
-      '<label class="field-label" for="m-reason">错因（选填）</label><input class="field-input" id="m-reason" placeholder="可留空">' +
+    mask.innerHTML = '<div class="modal"><h3>' + (editing ? '编辑错题' : '记录错题') + '</h3>' +
+      (editing
+        ? '<label class="field-label">所属仓库</label><div class="field-input" style="background:var(--bg)">' +
+          UI.esc(record.repositoryName || '未知仓库') + '</div>'
+        : '<label class="field-label" for="m-repo">所属仓库</label><select class="field-input" id="m-repo"></select>') +
+      '<label class="field-label" for="m-point">知识点</label><input class="field-input" id="m-point" maxlength="128" placeholder="例如：洛必达法则">' +
+      '<label class="field-label" for="m-q">题目 / 疑问</label><textarea class="field-input" id="m-q" rows="3" maxlength="2000" placeholder="记录题目或疑问"></textarea>' +
+      '<label class="field-label" for="m-reason">错因（选填）</label><input class="field-input" id="m-reason" maxlength="1000" placeholder="可留空">' +
+      '<div id="m-err" class="auth-err hidden" style="margin-top:12px"></div>' +
       '<div class="modal-actions"><button class="btn btn-ghost" data-act="cancel">取消</button>' +
       '<button class="btn btn-primary" data-act="save">保存</button></div></div>';
     document.body.appendChild(mask);
-    API.getRepos().then(function (repos) {
+    if (!editing) {
       document.getElementById('m-repo').innerHTML = repos.map(function (r) {
         return '<option value="' + r.id + '">' + UI.esc(r.name) + '</option>';
       }).join('');
-    });
+    } else {
+      document.getElementById('m-point').value = record.knowledgePoint || '';
+      document.getElementById('m-q').value = record.question || '';
+      document.getElementById('m-reason').value = record.reason || '';
+    }
+
     mask.addEventListener('click', function (ev) {
       var act = ev.target.getAttribute('data-act');
-      if (act === 'cancel') { document.body.removeChild(mask); }
-      if (act === 'save') {
-        var data = {
-          repositoryId: document.getElementById('m-repo').value,
-          knowledgePoint: document.getElementById('m-point').value.trim(),
-          question: document.getElementById('m-q').value.trim(),
-          reason: document.getElementById('m-reason').value.trim()
-        };
-        if (!data.knowledgePoint || !data.question) { alert('请填写知识点和题目'); return; }
-        API.addMistake(data).then(function (rec) {
-          document.body.removeChild(mask);
-          var sel = document.getElementById('m-repo');
-          var opt = sel.options[sel.selectedIndex];
-          all.unshift(Object.assign(rec, { repoName: opt ? opt.text : '当前仓库' }));
-          renderStats();
-          render();
-        });
+      if (act === 'cancel') {
+        document.body.removeChild(mask);
+        return;
       }
+      if (act !== 'save') { return; }
+
+      var data = {
+        knowledgePoint: document.getElementById('m-point').value.trim(),
+        question: document.getElementById('m-q').value.trim(),
+        reason: document.getElementById('m-reason').value.trim()
+      };
+      var err = document.getElementById('m-err');
+      if (!data.knowledgePoint || !data.question) {
+        err.textContent = '请填写知识点和题目';
+        err.classList.remove('hidden');
+        return;
+      }
+      if (!editing) {
+        var repoSelect = document.getElementById('m-repo');
+        if (!repoSelect.value) {
+          err.textContent = '请先创建或加入一个可访问仓库';
+          err.classList.remove('hidden');
+          return;
+        }
+        data.repositoryId = Number(repoSelect.value);
+      }
+
+      var save = editing
+        ? API.updateMistake(record.id, data)
+        : API.addMistake(data);
+      save.then(function () {
+        document.body.removeChild(mask);
+        page = 1;
+        return loadRecords();
+      }).catch(function (err2) {
+        if (err2 && err2.status === 401) {
+          window.location.href = 'login.html';
+          return;
+        }
+        err.textContent = err2 && err2.message ? err2.message : '保存失败，请稍后重试';
+        err.classList.remove('hidden');
+      });
     });
+  }
+
+  document.getElementById('btn-add').addEventListener('click', function () {
+    openRecordModal(null);
   });
+
+  load();
 })();
 </script>
 </body>

@@ -132,6 +132,9 @@ a:hover { text-decoration: underline; }
 .dropzone-title { font-size: 15px; font-weight: 600; margin: 8px 0 4px; }
 .dropzone-hint { color: var(--muted); font-size: 12px; }
 .notice { display: flex; gap: 10px; align-items: flex-start; background: var(--warning-bg); color: #8a4f09; border-radius: 8px; padding: 12px 14px; font-size: 13px; margin-bottom: 18px; }
+.notice-success { background: var(--mint); color: var(--mint-text); border: 1px solid var(--mint-strong); }
+.notice-danger { background: var(--danger-bg); color: var(--danger); border: 1px solid #f6cfcf; }
+.upload-result { margin-top: 18px; margin-bottom: 0; font-weight: 600; }
 .upload-row { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 10px; background: var(--card); }
 .progress { height: 5px; background: #edf1ef; border-radius: 3px; overflow: hidden; margin-top: 8px; }
 .progress-bar { height: 100%; background: var(--brand); border-radius: 3px; transition: width .3s; }
@@ -158,6 +161,15 @@ a:hover { text-decoration: underline; }
 .mistake-card .repo-card-top { margin-bottom: 12px; }
 .mistake-q { font-size: 14px; font-weight: 600; line-height: 1.6; margin-bottom: 6px; }
 .mistake-actions { display: flex; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.searchable-select { position: relative; flex: 0 0 240px; min-width: 220px; }
+.searchable-select > .search { width: 100%; min-width: 0; padding-right: 38px; }
+.searchable-select-toggle { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); width: 28px; height: 28px; border: none; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; font-size: 14px; }
+.searchable-select-toggle:hover { background: var(--bg); color: var(--brand); }
+.searchable-select-menu { position: absolute; top: calc(100% + 5px); left: 0; right: 0; max-height: 280px; overflow-y: auto; background: var(--card); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 10px 28px rgba(10, 52, 56, .14); z-index: 30; padding: 4px; }
+.searchable-select-option { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 8px 10px; border: none; border-radius: 6px; background: transparent; color: var(--text); font-family: var(--font); font-size: 13px; text-align: left; cursor: pointer; }
+.searchable-select-option:hover, .searchable-select-option.active { background: var(--mint); color: var(--mint-text); }
+.searchable-select-option small { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.searchable-select-empty { padding: 12px 10px; color: var(--muted); font-size: 12px; text-align: center; }
 
 /* 登录 / 注册：左右分栏，与 Figma 原型一致 */
 .auth-page { min-height: 100vh; display: grid; grid-template-columns: 1fr 1fr; background: #f4f8f6; }
